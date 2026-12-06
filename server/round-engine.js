@@ -16,6 +16,11 @@ const VOTE_SECONDS = 5;
 const EFFECT_SECONDS = Core.EFFECT_SECONDS;
 const ROUND_SECONDS = 90;
 const COMPETITIVE_DISCONNECT_GRACE_MS = 10_000;
+// A Teamwork Effect stays with the player it targeted through a brief disconnect (F-009), but a player who never
+// returns must not hold the whole stage hostage. After this grace the Effect moves to a player who can land it.
+const TEAM_DISCONNECT_GRACE_MS = 30_000;
+// Votes queue while an Effect is live. The queue is bounded so a stuck round can never grow it without limit.
+const MAX_TEAM_SABOTAGE_QUEUE = 9;
 const SABOTAGE_IDS = Core.SABOTAGE_IDS;
 const TEAM_GLOBAL_EFFECTS = new Set(Core.TEAM_GLOBAL_IDS);
 // Per-ballot bounds for future authenticated chat adapters.
@@ -46,8 +51,11 @@ class RoundEngine {
   start(roundNumber = 1) {
     const now = this.now();
     for (const player of this.players) {
+      // A non-connected roster member starts un-ended (Competitive additionally schedules the grace deadline below),
+      // so the room view and the game view never disagree; a reconnect or that grace decides when the seat ends.
       player.ended = false;
       player.teamIdle = false;
+      player.disconnectDeadline = null;
       player.blocksPlaced = 0;
       player.perfects = 0;
       player.sabotageCount = 0;
@@ -72,7 +80,8 @@ class RoundEngine {
         playerId: player.id,
         stack: [{ ...Core.makeBase(), color: player.color, placer: player.name }],
         fallen: [], perfects: 0, sabotageCount: 0, collapsed: false, disconnected: !player.connected,
-        ended: !player.connected, disconnectDeadline: null, collapseLevel: null, moving: Core.spawnMover([{ ...Core.makeBase(), color: player.color }], { fromLeft: true, color: player.color }),
+        ended: false, disconnectDeadline: player.connected ? null : now + COMPETITIVE_DISCONNECT_GRACE_MS,
+        collapseLevel: null, moving: Core.spawnMover([{ ...Core.makeBase(), color: player.color }], { fromLeft: true, color: player.color }),
         nextSpawnFromLeft: false, lastPositionSeq: -1,
         drunkClock: 0, drunkHold: 0.625, drunkMode: 'stumble', drunkFrom: 1, drunkTarget: 0.35, drunkMultiplier: 1
       })) : null,
@@ -176,7 +185,7 @@ class RoundEngine {
     team.autoDropDeadlineAt = null;
 
     if (game.pendingSabotage) {
-      game.teamSabotageQueue.push(game.pendingSabotage);
+      this.queueTeamSabotage(game.pendingSabotage);
       game.pendingSabotage = null;
     }
     // Do not replace a sabotage that has not consumed all its landings. Votes queue
@@ -195,6 +204,51 @@ class RoundEngine {
     if (this.hasEffect('double', player.id, now)) team.moving.decoy = Core.createShellDecoy(team.moving);
     else delete team.moving.decoy;
     this.onEvent('turn.started', { playerId: player.id, turnId: team.turnId, deadline: team.turnExpiresAt });
+    this.changed('game.state');
+    return true;
+  }
+
+  // The next player who can actually take a turn (not the one who left, idle, or disconnected). A player already on
+  // turn comes first: they are the next landing, so an Effect handed to them still changes what happens.
+  nextActivePlayer(excludeId) {
+    const team = this.game && this.game.team;
+    if (!team) return null;
+    const available = player => player && player.id !== excludeId && player.connected && !player.ended && !player.teamIdle;
+    const onTurn = team.turnActive ? this.player(team.currentPlayerId) : null;
+    if (available(onTurn)) return onTurn.id;
+    const order = team.turnOrder;
+    const start = Math.max(-1, order.indexOf(excludeId));
+    for (let offset = 1; offset <= order.length; offset += 1) {
+      const candidate = this.player(order[(start + offset) % order.length]);
+      if (available(candidate)) return candidate.id;
+    }
+    return null;
+  }
+
+  queueTeamSabotage(id, { front = false } = {}) {
+    if (!this.game || !this.game.team || typeof id !== 'string' || !id) return;
+    const queue = this.game.teamSabotageQueue;
+    if (front) queue.unshift(id); else queue.push(id);
+    if (queue.length > MAX_TEAM_SABOTAGE_QUEUE) queue.length = MAX_TEAM_SABOTAGE_QUEUE;
+  }
+
+  // A player who can no longer land must not keep an until-drop Effect (and with it the whole vote queue) alive.
+  // Hand the Effect to the next active player, or put it back at the front of the queue when there is nobody to land.
+  releasePlayerEffects(playerId, now = this.now()) {
+    const game = this.game;
+    if (!game || this.mode !== 'teamwork' || game.phase !== 'playing') return false;
+    const released = game.activeEffects.filter(effect => effect.targetPlayerId === playerId);
+    if (!released.length) return false;
+    game.activeEffects = game.activeEffects.filter(effect => effect.targetPlayerId !== playerId);
+    const replacement = this.nextActivePlayer(playerId);
+    for (const effect of released) {
+      if (replacement) {
+        const applied = this.addEffect(effect.id, replacement, now);
+        if (applied && Number.isInteger(effect.dropsRemaining)) applied.dropsRemaining = effect.dropsRemaining;
+      } else {
+        this.queueTeamSabotage(effect.id, { front: true });
+      }
+    }
     this.changed('game.state');
     return true;
   }
@@ -677,6 +731,13 @@ class RoundEngine {
     }
 
     const team = game.team;
+    // A disconnected owner stops holding an until-drop Effect once the grace expires.
+    for (const player of this.players) {
+      if (player.disconnectDeadline != null && now >= player.disconnectDeadline) {
+        player.disconnectDeadline = null;
+        changed = this.releasePlayerEffects(player.id, now) || changed;
+      }
+    }
     if (game.vote) {
       if (now >= game.vote.closesAt) this.resolveVote(now);
       else if (changed) this.changed('game.state');
@@ -715,10 +776,27 @@ class RoundEngine {
     this.changed('game.state');
   }
 
+  // room.leave is permanent: unlike a disconnect it has no reconnect path, so the Effect is freed immediately.
+  playerLeft(playerId, now = this.now()) {
+    const player = this.player(playerId);
+    if (player) player.disconnectDeadline = null;
+    const game = this.game;
+    if (this.mode !== 'teamwork' || !game || game.phase !== 'playing') {
+      this.playerDisconnected(playerId, now);
+      return;
+    }
+    const wasOnTurn = game.team.turnActive && game.team.currentPlayerId === playerId;
+    this.releasePlayerEffects(playerId, now);
+    if (wasOnTurn) this.forfeitTeamTurn(now, 'left');
+    else if (!this.pauseIfNoAvailable(now)) this.changed('game.state');
+  }
+
   playerDisconnected(playerId, now = this.now()) {
     const game = this.game;
     if (!game || game.phase !== 'playing') return;
     if (this.mode === 'teamwork') {
+      const absent = this.player(playerId);
+      if (absent) absent.disconnectDeadline = now + TEAM_DISCONNECT_GRACE_MS;
       if (!this.players.some(player => player.connected && !player.ended)) {
         if (!game.paused) game.pausedAt = now;
         game.paused = true;
@@ -742,6 +820,8 @@ class RoundEngine {
   playerReconnected(playerId, now = this.now()) {
     const game = this.game;
     if (!game || game.phase !== 'playing') return;
+    const returning = this.player(playerId);
+    if (returning) returning.disconnectDeadline = null;
     if (this.mode === 'teamwork' && game.paused && this.players.some(player => player.connected && !player.ended && !player.teamIdle)) {
       const shift = Math.max(0, now - game.pausedAt);
       const team = game.team;
@@ -874,5 +954,6 @@ class RoundEngine {
 module.exports = {
   RoundEngine, SABOTAGE_IDS, TEAM_GLOBAL_EFFECTS, ROOM_GLOBAL_EFFECTS,
   FIRST_VOTE_AT, VOTE_CYCLE_SECONDS, VOTE_SECONDS, EFFECT_SECONDS, ROUND_SECONDS,
-  MAX_TURN_SECONDS, AUTO_DROP_GRACE_MS, COMPETITIVE_DISCONNECT_GRACE_MS
+  MAX_TURN_SECONDS, AUTO_DROP_GRACE_MS, COMPETITIVE_DISCONNECT_GRACE_MS,
+  TEAM_DISCONNECT_GRACE_MS, MAX_TEAM_SABOTAGE_QUEUE
 };

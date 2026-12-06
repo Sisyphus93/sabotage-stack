@@ -14,8 +14,8 @@ const html = fs.readFileSync(HTML_PATH, 'utf8');
 const Core = require('../shared/game-core.js');
 const load = name => import(path.join(ROOT, 'client3d', name));
 before(installTypefaces);
-let boot = null; let skipReason = null;
-try { ({ boot } = require('./helpers/client-harness')); } catch (error) { skipReason = `Client harness failed to load: ${error.message}`; }
+// A missing jsdom/@napi-rs/canvas dependency must fail this suite, never silently skip it (docs/testing.md).
+const { boot } = require('./helpers/client-harness');
 const THEMES = ['paper', 'sunset', 'primetime'];
 const BUILD = { paper: { capHeight: 124, rows: 19, xScale: 0.86 }, sunset: { capHeight: 112, rows: 0, xScale: 1 }, primetime: { capHeight: 124, rows: 19, xScale: 0.88 } };
 
@@ -487,7 +487,7 @@ describe('block sculptures made from the icon artwork (icon-voxel.js)', () => {
   });
 });
 
-describe('panel icons: thickness and a slow turn (icon-turn.js)', { skip: skipReason || false }, () => {
+describe('panel icons: thickness and a slow turn (icon-turn.js)', () => {
   test('each page icon is wrapped in a holder with darker copies behind it; the page\'s own element stays the front face, in document order first', async () => {
     const { installIconTurn, ICON_LAYERS } = await load('icon-turn.js'); const page = await boot(HTML_PATH);
     try {

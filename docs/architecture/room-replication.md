@@ -35,7 +35,8 @@ RoomManager owns snapshot creation, incrementing `stateRevision`, the
 change (engine callbacks, membership, preferences, absence-ready flags) sends a
 delta, serialized once for every recipient. It never serializes a full candidate
 just to compare packet sizes. Full state is reserved for a missing baseline,
-`room.sync`, admission, and the existing round-start event snapshots.
+`room.sync`, admission, and round-start events, which replay the baseline the
+engine's start callback just published rather than building another snapshot.
 
 Growing arrays are patched by index. Shrinking arrays and objects with removed
 keys are replaced. Ordinary arrays are fully compared, even when growing.
@@ -88,7 +89,8 @@ with a redundant full-state broadcast. A spectator's explicit leave still sends
 only `room.left`: spectators are not enumerated in the wire state. Socket
 disconnect and admission retain revision publications even when their seat
 changes no wire-visible fields. Explicit `room.sync` always returns the exact
-published baseline. Existing round-start event snapshots are unchanged.
+published baseline. A round-start event carries `room.lastBroadcastState`, so its
+`state.revision` is exactly the revision of the delta that preceded it.
 
 ### Mover position events
 

@@ -3,8 +3,8 @@ const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
-let boot = null; let skipReason = null;
-try { ({ boot } = require('./helpers/client-harness')); } catch (error) { skipReason = `Client harness failed to load on Node ${process.version}: ${error.message} (run npm ci if dependencies are missing)`; }
+// A missing jsdom/@napi-rs/canvas dependency must fail this suite, never silently skip it (docs/testing.md).
+const { boot } = require('./helpers/client-harness');
 const { createGameServer } = require('../server');
 const HTML = path.join(__dirname, '..', 'sabotage-stack.html');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -32,7 +32,7 @@ async function startRoom(mode) {
 }
 
 for (const mode of ['competitive', 'teamwork']) {
-  describe(`${mode}: host + two players through a full round`, skipReason ? { skip: skipReason } : {}, () => {
+  describe(`${mode}: host + two players through a full round`, () => {
     test('join, play, Spotlight, results, rematch — with no client errors', async () => {
       const r = await startRoom(mode);
       try {
@@ -67,7 +67,7 @@ for (const mode of ['competitive', 'teamwork']) {
   });
 }
 
-describe('Competitive sabotage targeting (F-007)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Competitive sabotage targeting (F-007)', () => {
   test('all active stacks receive the full effect and every room member sees who was hit', async () => {
     const r = await startRoom('competitive');
     try {
@@ -96,7 +96,7 @@ describe('Competitive sabotage targeting (F-007)', skipReason ? { skip: skipReas
   });
 });
 
-describe('Teamwork votes pause between turns (F-008)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Teamwork votes pause between turns (F-008)', () => {
   test('each non-turn player can change one vote; the host breaks only a tied result', async () => {
     const r = await startRoom('teamwork');
     try {
@@ -183,7 +183,7 @@ describe('Teamwork votes pause between turns (F-008)', skipReason ? { skip: skip
   });
 });
 
-describe('Room navigation during live rounds (F-005)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Room navigation during live rounds (F-005)', () => {
   test('host and player stay in the room lobby until Back to round or a phase change', async () => {
     const r = await startRoom('competitive');
     try {
@@ -225,7 +225,7 @@ describe('Room navigation during live rounds (F-005)', skipReason ? { skip: skip
   });
 });
 
-describe('Teamwork drop-based HUD (F-009)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Teamwork drop-based HUD (F-009)', () => {
   test('shows landings rather than a countdown and retains a forfeited effect as pending', async () => {
     const r = await startRoom('teamwork');
     try {
@@ -248,7 +248,7 @@ describe('Teamwork drop-based HUD (F-009)', skipReason ? { skip: skipReason } : 
   });
 });
 
-describe('Teamwork idle controls (F-010)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Teamwork idle controls (F-010)', () => {
   test('host can skip, timeout marks idle, and player can return explicitly', async () => {
     const r = await startRoom('teamwork');
     try {
@@ -278,7 +278,7 @@ describe('Teamwork idle controls (F-010)', skipReason ? { skip: skipReason } : {
   });
 });
 
-describe('Multiplayer game announcements (F-011)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Multiplayer game announcements (F-011)', () => {
   test('turns, votes, effect end, and repeated perfects are announced without live roster spam', async () => {
     const r = await startRoom('teamwork');
     try {
@@ -330,7 +330,7 @@ describe('Multiplayer game announcements (F-011)', skipReason ? { skip: skipReas
   });
 });
 
-describe('Teamwork turn warning (F-011)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Teamwork turn warning (F-011)', () => {
   test('announces three seconds once for the active player despite repeated snapshots', async () => {
     const r = await startRoom('teamwork');
     try {
@@ -354,7 +354,7 @@ describe('Teamwork turn warning (F-011)', skipReason ? { skip: skipReason } : {}
   });
 });
 
-describe('Host absence recovery (F-015)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Host absence recovery (F-015)', () => {
   test('players see host absence, skipped votes, and a player rematch after the grace period', async () => {
     const r = await startRoom('competitive');
     try {
@@ -386,7 +386,7 @@ describe('Host absence recovery (F-015)', skipReason ? { skip: skipReason } : {}
   });
 });
 
-describe('Room reduced motion (F-017)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Room reduced motion (F-017)', () => {
   test('one player can reduce the room and changing back restores full mode when nobody else requests it', async () => {
     const r = await startRoom('competitive');
     try {
@@ -421,7 +421,7 @@ describe('Room reduced motion (F-017)', skipReason ? { skip: skipReason } : {}, 
   });
 });
 
-describe('Room delta recovery (F-023)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Room delta recovery (F-023)', () => {
   test('a client detecting a missing revision requests a full baseline and keeps receiving updates', async () => {
     const r = await startRoom('competitive');
     try {
@@ -469,7 +469,7 @@ describe('Room delta recovery (F-023)', skipReason ? { skip: skipReason } : {}, 
   });
 });
 
-describe('Mode-specific HUD copy (F-026)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Mode-specific HUD copy (F-026)', () => {
   for (const mode of ['teamwork', 'competitive']) test(`${mode}: labels, host view, and perfect toast match the mode`, async () => {
     const r = await startRoom(mode);
     try {
@@ -492,7 +492,7 @@ describe('Mode-specific HUD copy (F-026)', skipReason ? { skip: skipReason } : {
   });
 });
 
-describe('Position updates stop for inactive players (A-01)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Position updates stop for inactive players (A-01)', () => {
   test('Competitive stops after a stack ends and remains stopped after results', async () => {
     const r = await startRoom('competitive');
     try {
@@ -528,7 +528,7 @@ describe('Position updates stop for inactive players (A-01)', skipReason ? { ski
   });
 });
 
-describe('Batched Mover positions (#47)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Batched Mover positions (#47)', () => {
   for (const mode of ['competitive', 'teamwork']) test(`${mode}: batches move the remote Mover and malformed batches are ignored`, async () => {
     const r = await startRoom(mode);
     try {
@@ -620,7 +620,7 @@ describe('Batched Mover positions (#47)', skipReason ? { skip: skipReason } : {}
   });
 });
 
-describe('Multiplayer results focus (A-02)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Multiplayer results focus (A-02)', () => {
   for (const mode of ['teamwork', 'competitive']) test(`${mode}: focus enters an available result action without stealing later focus`, async () => {
     const r = await startRoom(mode);
     try {
@@ -639,7 +639,7 @@ describe('Multiplayer results focus (A-02)', skipReason ? { skip: skipReason } :
   });
 });
 
-describe('Player identity without colour (A-05)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Player identity without colour (A-05)', () => {
   test('Teamwork results give a named placement list as well as the coloured tower', async () => {
     const r = await startRoom('teamwork');
     try {
@@ -659,7 +659,7 @@ describe('Player identity without colour (A-05)', skipReason ? { skip: skipReaso
   });
 });
 
-describe('Late spectator view (A-09)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Late spectator view (A-09)', () => {
   for (const mode of ['teamwork', 'competitive']) test(`${mode}: spectator can watch, reconnect and see results without playing`, async () => {
     const r = await startRoom(mode); let viewer;
     try {

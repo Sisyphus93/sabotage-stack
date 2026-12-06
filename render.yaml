@@ -14,4 +14,9 @@ projects:
       buildCommand: npm ci
       startCommand: npm start
       healthCheckPath: /healthz
+      # Render serves through Cloudflare, which sets this header at its edge and rejects caller-supplied values.
+      # Without it server.js fails safe to clientKey=null and every per-IP DoS budget is skipped.
+      envVars:
+        - key: CLIENT_IP_SOURCE
+          value: header:cf-connecting-ip
       autoDeployTrigger: commit
