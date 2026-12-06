@@ -1,6 +1,7 @@
 'use strict';
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -102,6 +103,142 @@ describe('HTTP hardening', () => {
   test('cross-origin WebSocket upgrades are refused', async () => {
     const { app, url } = await listen();
     try { await assert.rejects(connect(url, { Origin: 'http://evil.example' })); } finally { await app.close(); }
+  });
+
+  test('shutdown completes with an idle keep-alive HTTP socket and an unresponsive WebSocket', async () => {
+    const app = createGameServer({ onError: () => {}, shutdownGraceMs: 100 });
+    await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+    const port = app.server.address().port;
+    const raw = net.connect(port, '127.0.0.1');
+    const websocket = net.connect(port, '127.0.0.1');
+    let httpReply = ''; let upgradeReply = '';
+    raw.on('data', chunk => { httpReply += chunk; });
+    websocket.on('data', chunk => { upgradeReply += chunk; });
+    try {
+      await new Promise((resolve, reject) => { raw.once('connect', resolve); raw.once('error', reject); });
+      await new Promise((resolve, reject) => { websocket.once('connect', resolve); websocket.once('error', reject); });
+      raw.write(`GET /healthz HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: keep-alive\r\n\r\n`);
+      websocket.write([
+        'GET /ws HTTP/1.1', `Host: 127.0.0.1:${port}`, 'Upgrade: websocket', 'Connection: Upgrade',
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version: 13', '', ''
+      ].join('\r\n'));
+      for (let i = 0; i < 100 && !(httpReply.includes('{"ok":true') && upgradeReply.includes('101')); i += 1) await sleep(20);
+      assert.ok(httpReply.includes('{"ok":true'), 'the health check answered on a keep-alive socket');
+      assert.ok(upgradeReply.includes('101'), 'the raw client upgraded and then ignores the close handshake');
+
+      let timer;
+      const guard = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('close hung')), 5000); timer.unref?.(); });
+      const started = Date.now();
+      try { await Promise.race([app.close(), guard]); } finally { clearTimeout(timer); }
+      assert.ok(Date.now() - started < 5000, 'shutdown always completes');
+    } finally {
+      raw.destroy(); websocket.destroy();
+      await app.close().catch(() => {});
+    }
+  });
+
+  test('a throwing room teardown neither rejects nor stalls shutdown', async () => {
+    const errors = [];
+    const roomManager = new RoomManager({
+      onClose: () => { throw new Error('teardown failed'); },
+      onError: error => errors.push(error)
+    });
+    const app = createGameServer({ roomManager, onError: error => errors.push(error), shutdownGraceMs: 10 });
+    const host = { readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } };
+    roomManager.connect(host);
+    roomManager.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
+    await app.close();
+    assert.equal(errors.length, 1, 'the teardown failure is reported');
+    assert.equal(errors[0].message, 'teardown failed');
+  });
+});
+
+describe('One broken room cannot stall the server (P1-5)', () => {
+  const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
+  const startRoom = (rm, mode = 'competitive') => {
+    const host = mk(), a = mk(), b = mk();
+    for (const socket of [host, a, b]) rm.connect(socket);
+    rm.receive(host, JSON.stringify({ type: 'room.create', mode }));
+    const room = [...rm.rooms.values()].at(-1);
+    for (const [socket, name] of [[a, 'A'], [b, 'B']]) rm.receive(socket, JSON.stringify({ type: 'room.join', code: room.code, name }));
+    rm.receive(host, JSON.stringify({ type: 'round.start' }));
+    return room;
+  };
+
+  test('a room that throws in tick is reported while every later room still ticks', () => {
+    let now = 1_000_000;
+    const errors = [];
+    const rm = new RoomManager({ now: () => now, random: rng(66), idleLimitMs: 1e12, onError: error => errors.push(error) });
+    const bad = startRoom(rm), good = startRoom(rm);
+    bad.engine.tick = () => { throw new Error('broken room'); };
+    const before = good.engine.game.elapsed;
+
+    now += 100;
+    assert.doesNotThrow(() => rm.tick());
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].message, 'broken room');
+    assert.ok(good.engine.game.elapsed > before, 'the healthy room still received its tick');
+    assert.equal(rm.rooms.has(bad.code), true, 'one failure does not evict the room');
+  });
+
+  test('a room that keeps throwing is closed, and the healthy rooms survive', () => {
+    let now = 1_000_000;
+    const errors = [];
+    const rm = new RoomManager({ now: () => now, random: rng(67), idleLimitMs: 1e12, maxRoomErrors: 3, onError: error => errors.push(error) });
+    const bad = startRoom(rm), good = startRoom(rm);
+    bad.engine.tick = () => { throw new Error('still broken'); };
+    for (let i = 0; i < 3; i += 1) { now += 100; rm.tick(); }
+    assert.equal(rm.rooms.has(bad.code), false, 'the repeatedly failing room is gone');
+    assert.equal(rm.rooms.has(good.code), true);
+    assert.equal(errors.length, 3);
+    now += 100;
+    rm.tick();
+    assert.equal(errors.length, 3, 'a closed room stops spamming the log');
+  });
+
+  test('an error while sweeping one room does not stop the sweep of the others', () => {
+    let now = 1_000_000;
+    const errors = [];
+    const rm = new RoomManager({ now: () => now, random: rng(68), idleLimitMs: 1_000, abandonedLimitMs: 1_000, onError: error => errors.push(error) });
+    const bad = startRoom(rm, 'teamwork'), good = startRoom(rm, 'teamwork');
+    const isAbandoned = rm.isAbandoned.bind(rm);
+    rm.isAbandoned = room => { if (room === bad) throw new Error('bad sweep'); return isAbandoned(room); };
+    now += 2_000;
+    const closed = rm.sweepIdle();
+    assert.ok(closed.includes(good.code), 'the later room is still swept');
+    assert.equal(rm.rooms.has(good.code), false);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0].message, 'bad sweep');
+  });
+
+  test('a sweep-only fault still closes the room even though its ticks succeed', () => {
+    let now = 1_000_000;
+    const errors = [];
+    const rm = new RoomManager({ now: () => now, random: rng(69), idleLimitMs: 1e12, abandonedLimitMs: 1e12, maxRoomErrors: 3, onError: error => errors.push(error) });
+    const bad = startRoom(rm, 'teamwork'), good = startRoom(rm, 'teamwork');
+    rm.isAbandoned = room => { if (room === bad) throw new Error('bad sweep'); return false; };
+    for (let i = 0; i < 3; i += 1) {
+      now += 100;
+      assert.doesNotThrow(() => rm.tick());
+      now += 10_000;
+      rm.sweepIdle();
+    }
+    assert.equal(rm.rooms.has(bad.code), false, 'the sweep-only offender is evicted');
+    assert.equal(rm.rooms.has(good.code), true, 'the healthy room survives');
+    assert.equal(errors.length, 3);
+    now += 10_000;
+    rm.sweepIdle();
+    assert.equal(errors.length, 3, 'the closed room stops spamming the log');
+  });
+});
+
+describe('Deployment blueprint keeps per-IP limits on (P1-3)', () => {
+  test('render.yaml sets CLIENT_IP_SOURCE to the Cloudflare edge header', () => {
+    const blueprint = fs.readFileSync(path.join(__dirname, '..', 'render.yaml'), 'utf8');
+    assert.match(blueprint, /-\s*key:\s*CLIENT_IP_SOURCE\s*\n\s*value:\s*header:cf-connecting-ip/,
+      'the Blueprint must carry the same env var as production, or every per-IP cap silently falls back to null');
+    const resolve = clientKeyResolver('header:cf-connecting-ip');
+    assert.equal(resolve({ headers: { 'cf-connecting-ip': '203.0.113.5' } }), '203.0.113.5');
   });
 });
 
@@ -671,6 +808,134 @@ describe('Room-code guessing limit (A-03)', () => {
       rm.receive(socket, JSON.stringify({ type: 'room.join', code: 'ZZZZ', name: 'Guest' }));
     }
     assert.ok(rm.joinFailures.size <= 10_000, `failure map grew to ${rm.joinFailures.size}`);
+  });
+});
+
+describe('A room session ending keeps the client key (P0-1)', () => {
+  const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
+
+  test('closing a room keeps the key, so its per-IP room cap still applies', () => {
+    const rm = new RoomManager({ now: () => 1_000_000, random: rng(61), roomsPerClient: 1, roomCreateLimit: 1 });
+    const host = mk();
+    rm.connect(host, { clientKey: '203.0.113.5' });
+    rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
+    rm.receive(host, JSON.stringify({ type: 'room.close' }));
+
+    assert.equal(rm.clientKeyOf(host), '203.0.113.5', 'closing a room must not wipe the client key');
+    assert.equal(host.sent.filter(m => m.type === 'connected').length, 1, 'no duplicate connected event on reuse');
+    rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
+    assert.equal(host.sent.at(-1).code, 'ROOM_LIMIT', 'the creation budget still applies to the same socket');
+    assert.equal(rm.rooms.size, 0);
+  });
+
+  test('leaving a lobby keeps the key, so its join budget still applies', () => {
+    const rm = new RoomManager({ now: () => 1_000_000, random: rng(62), joinFailureLimit: 2 });
+    const host = mk(); rm.connect(host); rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
+    const code = [...rm.rooms.keys()][0];
+    const player = mk(); rm.connect(player, { clientKey: '198.51.100.7' });
+    rm.receive(player, JSON.stringify({ type: 'room.join', code, name: 'P' }));
+    rm.receive(player, JSON.stringify({ type: 'room.leave' }));
+
+    assert.equal(rm.clientKeyOf(player), '198.51.100.7', 'leaving a room must not wipe the client key');
+    rm.receive(player, JSON.stringify({ type: 'room.join', code: 'ZZZZ', name: 'P' }));
+    rm.receive(player, JSON.stringify({ type: 'room.join', code: 'ZZZZ', name: 'P' }));
+    rm.receive(player, JSON.stringify({ type: 'room.join', code: 'ZZZZ', name: 'P' }));
+    assert.equal(player.sent.at(-1).code, 'JOIN_RATE_LIMITED', 'the per-key join budget is still enforced');
+    assert.equal(player.sent.filter(m => m.type === 'connected').length, 1, 'the socket never reconnects implicitly');
+  });
+
+  test('a superseded socket stays inert but keeps its key and its shared message budget', () => {
+    const rm = new RoomManager({ now: () => 1_000_000, random: rng(63), messageBurst: 3, messageRefillPerSecond: 0 });
+    const host = mk(); rm.connect(host, { clientKey: '192.0.2.9' });
+    rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
+    const created = host.sent.find(m => m.type === 'room.created');
+    const replacement = mk(); rm.connect(replacement, { clientKey: '192.0.2.9' });
+    rm.receive(replacement, JSON.stringify({ type: 'room.resume', code: created.code, resumeToken: created.resumeToken }));
+
+    assert.equal(rm.clientKeyOf(host), '192.0.2.9', 'the replaced socket keeps its identity');
+    rm.receive(host, JSON.stringify({ type: 'client.ping' }));
+    assert.equal(host.sent.filter(m => m.type === 'connected').length, 1, 'the replaced socket is not implicitly reconnected');
+    assert.equal(host.sent.at(-1).type, 'server.pong', 'but it remains a usable socket');
+    rm.receive(replacement, JSON.stringify({ type: 'client.ping' }));
+    assert.equal(replacement.sent.at(-1).code, 'RATE_LIMITED', 'both sockets still spend one shared per-key budget');
+  });
+});
+
+describe('Rematch guards the roster (P0-4)', () => {
+  test('a rematch needs two connected players, keeps ended flags aligned and sends the exact broadcast revision', () => {
+    const now = 1_000_000;
+    const rm = new RoomManager({ now: () => now, random: rng(65), idleLimitMs: 1e12 });
+    const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
+    const host = mk(), a = mk(), b = mk(), c = mk();
+    for (const socket of [host, a, b, c]) rm.connect(socket);
+    rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'competitive' }));
+    const room = [...rm.rooms.values()][0];
+    const tokens = {};
+    for (const [socket, name] of [[a, 'A'], [b, 'B'], [c, 'C']]) {
+      rm.receive(socket, JSON.stringify({ type: 'room.join', code: room.code, name }));
+      tokens[name] = socket.sent.find(message => message.type === 'room.joined').resumeToken;
+    }
+    rm.receive(host, JSON.stringify({ type: 'round.start' }));
+    room.engine.finishCompetitiveRound(now);
+    assert.equal(room.phase, 'results');
+
+    rm.disconnect(a); rm.disconnect(b); rm.disconnect(c);
+    rm.receive(host, JSON.stringify({ type: 'round.rematch' }));
+    assert.equal(host.sent.at(-1).code, 'NEED_TWO_PLAYERS', 'zero connected players cannot start a rematch');
+
+    const aBack = mk(); rm.connect(aBack);
+    rm.receive(aBack, JSON.stringify({ type: 'room.resume', code: room.code, resumeToken: tokens.A }));
+    host.sent.length = 0;
+    rm.receive(host, JSON.stringify({ type: 'round.rematch' }));
+    assert.equal(host.sent.at(-1).code, 'NEED_TWO_PLAYERS', 'one connected player cannot start a rematch either');
+
+    const bBack = mk(); rm.connect(bBack);
+    rm.receive(bBack, JSON.stringify({ type: 'room.resume', code: room.code, resumeToken: tokens.B }));
+    host.sent.length = 0;
+    rm.receive(host, JSON.stringify({ type: 'round.rematch' }));
+
+    const started = host.sent.find(message => message.type === 'round.started');
+    assert.ok(started, 'two connected players can start a rematch');
+    assert.equal(room.phase, 'playing');
+    assert.equal(started.state.revision, room.stateRevision, 'round.started carries the already-broadcast snapshot');
+    assert.equal(started.state.revision, room.lastBroadcastState.revision);
+    const roomEnded = new Map(room.players.map(player => [player.id, Boolean(player.ended)]));
+    const gameEnded = new Map(room.engine.game.competitors.map(competitor => [competitor.playerId, competitor.ended]));
+    assert.deepEqual(roomEnded, gameEnded, 'both views agree for connected and disconnected roster members');
+    const absent = room.players.find(player => player.name === 'C');
+    const absentCompetitor = room.engine.game.competitors.find(competitor => competitor.playerId === absent.id);
+    assert.equal(absent.ended, false, 'the absent player still has a start grace');
+    assert.equal(absentCompetitor.ended, false);
+  });
+});
+
+describe('Teamwork departure does not stall the round (P0-2)', () => {
+  test('room.leave releases the leaver\'s Effect instead of leaving it targeted at an absent player', () => {
+    const now = 1_000_000;
+    const rm = new RoomManager({ now: () => now, random: rng(64), idleLimitMs: 1e12 });
+    const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
+    const host = mk(), a = mk(), b = mk();
+    for (const socket of [host, a, b]) rm.connect(socket);
+    rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
+    const room = [...rm.rooms.values()][0];
+    for (const [socket, name] of [[a, 'A'], [b, 'B']]) rm.receive(socket, JSON.stringify({ type: 'room.join', code: room.code, name }));
+    rm.receive(host, JSON.stringify({ type: 'round.start' }));
+
+    const engine = room.engine;
+    const leaver = engine.game.team.currentPlayerId;
+    const leaverSocket = room.players.find(player => player.id === leaver).socket;
+    const leaverToken = room.players.find(player => player.id === leaver).token;
+    engine.addEffect('turbo', leaver, now);
+    rm.receive(leaverSocket, JSON.stringify({ type: 'room.leave' }));
+
+    assert.equal(engine.hasEffect('turbo', leaver, now), false, 'the departed player no longer blocks the stage');
+    assert.equal(engine.game.activeEffects.length, 1, 'the Effect was retargeted to a player who can land it');
+    assert.notEqual(engine.game.activeEffects[0].targetPlayerId, leaver);
+    assert.equal(room.phase, 'playing');
+
+    const ghost = mk(); rm.connect(ghost);
+    rm.receive(ghost, JSON.stringify({ type: 'room.resume', code: room.code, resumeToken: leaverToken }));
+    assert.equal(ghost.sent.at(-1).code, 'INVALID_RESUME', 'a leaver cannot come back to a seat whose Effect and turn were released');
   });
 });
 

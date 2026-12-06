@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-let boot = null; let skipReason = null;
-try { ({ boot } = require('./helpers/client-harness')); } catch (error) { skipReason = `Client harness failed to load on Node ${process.version}: ${error.message} (run npm ci if dependencies are missing)`; }
+// A missing jsdom/@napi-rs/canvas dependency must fail this suite, never silently skip it (docs/testing.md).
+const { boot } = require('./helpers/client-harness');
 const HTML = path.join(__dirname, '..', 'sabotage-stack.html');
 
-describe('Theme picker (Paper default, Sunset Stack ’94, Prime Time)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Theme picker (Paper default, Sunset Stack ’94, Prime Time)', () => {
   test('boots in Paper, switches to Sunset, persists, and switches back', async () => {
     const page = await boot(HTML);
     try {

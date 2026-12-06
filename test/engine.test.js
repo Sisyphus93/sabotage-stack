@@ -1,7 +1,7 @@
 'use strict';
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const { RoundEngine, COMPETITIVE_DISCONNECT_GRACE_MS } = require('../server/round-engine');
+const { RoundEngine, COMPETITIVE_DISCONNECT_GRACE_MS, TEAM_DISCONNECT_GRACE_MS, MAX_TEAM_SABOTAGE_QUEUE } = require('../server/round-engine');
 const Core = require('../shared/game-core');
 const { rng } = require('./helpers/rng');
 
@@ -494,6 +494,51 @@ describe('Teamwork drop-based sabotage (F-009)', () => {
   });
 });
 
+describe('Teamwork player departure releases their Effect (P0-2)', () => {
+  test('leaving retargets an unconsumed until-drop Effect and the queue still fires', () => {
+    const { engine, clock, players } = makeEngine('teamwork', 105, 3);
+    const team = engine.game.team;
+    const leaver = team.currentPlayerId;
+    engine.addEffect('turbo', leaver, clock.t);
+    players[0].connected = false;
+    engine.playerLeft(leaver, clock.t);
+
+    assert.notEqual(team.currentPlayerId, leaver, 'the rotation moved on');
+    assert.equal(engine.hasEffect('turbo', leaver, clock.t), false, 'the departed player no longer holds the Effect');
+    assert.equal(engine.game.activeEffects.length, 1, 'it was retargeted, not dropped');
+    assert.equal(engine.game.activeEffects[0].targetPlayerId, team.currentPlayerId, 'the next player to land carries it');
+
+    engine.game.teamSabotageQueue = ['spotlight'];
+    engine.consumeDropEffects(team.currentPlayerId, clock.t);
+    engine.forfeitTeamTurn(clock.t);
+    assert.equal(engine.game.activeEffects.length, 1, 'a queued sabotage activates once the stage is free');
+    assert.equal(engine.game.activeEffects[0].id, 'spotlight');
+  });
+
+  test('a disconnect past the grace releases the Effect without ending the player', () => {
+    const { engine, clock, players } = makeEngine('teamwork', 106, 3);
+    const team = engine.game.team;
+    const absent = team.currentPlayerId;
+    engine.addEffect('turbo', absent, clock.t);
+    players[0].connected = false;
+    engine.playerDisconnected(absent, clock.t);
+    assert.ok(engine.hasEffect('turbo', absent, clock.t), 'a brief disconnect keeps the F-009 effect for its owner');
+
+    clock.t += TEAM_DISCONNECT_GRACE_MS;
+    engine.tick(clock.t);
+    assert.equal(engine.hasEffect('turbo', absent, clock.t), false, 'the grace expiry releases it');
+    assert.equal(engine.game.activeEffects.length, 1, 'it is retargeted to an active player');
+    assert.notEqual(engine.game.activeEffects[0].targetPlayerId, absent);
+    assert.equal(engine.player(absent).ended, false, 'the player can still resume into the rotation');
+  });
+
+  test('the sabotage queue is bounded', () => {
+    const { engine } = makeEngine('teamwork', 107, 3);
+    for (let i = 0; i < MAX_TEAM_SABOTAGE_QUEUE + 4; i += 1) engine.queueTeamSabotage('turbo');
+    assert.equal(engine.game.teamSabotageQueue.length, MAX_TEAM_SABOTAGE_QUEUE);
+  });
+});
+
 describe('Teamwork idle turns (F-010)', () => {
   test('timeout forfeits without a drop and skips that player until ready', () => {
     const { engine, clock } = makeEngine('teamwork', 151);
@@ -559,6 +604,27 @@ describe('Teamwork idle turns (F-010)', () => {
     assert.equal(engine.player(player).teamIdle, false);
     assert.equal(engine.effectFor('portal', player, clock.t).dropsRemaining, 3);
     assert.equal(team.stack.length, 1);
+  });
+});
+
+describe('Competitive round start leaves a consistent roster (P0-4)', () => {
+  test('a player disconnected before the round gets the room and game ended flags from the same source', () => {
+    const clock = { t: 10_000_000 };
+    const players = [
+      { id: 'a', name: 'A', color: '#E3A33B', connected: true },
+      { id: 'b', name: 'B', color: '#2F8478', connected: false }
+    ];
+    const engine = new RoundEngine({ mode: 'competitive', players, now: () => clock.t, random: rng(170) });
+    engine.start(2);
+    const competitor = engine.game.competitors.find(item => item.playerId === 'b');
+    assert.equal(competitor.ended, false, 'a disconnected roster member starts with a grace window');
+    assert.equal(players[1].ended, false, 'the room view agrees with the engine view');
+    assert.equal(competitor.disconnectDeadline, clock.t + COMPETITIVE_DISCONNECT_GRACE_MS);
+
+    clock.t += COMPETITIVE_DISCONNECT_GRACE_MS;
+    engine.tick(clock.t);
+    assert.equal(competitor.ended, true);
+    assert.equal(players[1].ended, true, 'after the grace the two views still agree');
   });
 });
 

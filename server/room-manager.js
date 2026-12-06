@@ -16,6 +16,9 @@ const IDLE_LIMIT_MS = 10 * 60 * 1000;
 // An Abandoned Room (see GLOSSARY.md) has nobody left to come back to it, so it does not get the full idle limit.
 const ABANDONED_LIMIT_MS = 60_000;
 const MAX_ROOMS = 1000;
+// A room whose tick throws is isolated, but a room that keeps throwing is closed rather than burning a tick and a
+// log line forever. One transient bug in one room must never stop the others.
+const MAX_CONSECUTIVE_ROOM_ERRORS = 5;
 // Per-connection message budget. A real client sends ~13 position updates a second plus the occasional drop or ping,
 // so this is an order of magnitude above legitimate traffic and only ever stops floods.
 const MESSAGE_BURST = 200;
@@ -79,13 +82,15 @@ function safeSendRaw(socket, text) {
 }
 
 class RoomManager {
-  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, maxRooms = MAX_ROOMS, messageBurst = MESSAGE_BURST, messageRefillPerSecond = MESSAGE_REFILL_PER_SECOND, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS, roomsPerClient = ROOMS_PER_CLIENT, roomCreateLimit = ROOM_CREATE_LIMIT, roomCreateWindowMs = ROOM_CREATE_WINDOW_MS, roomCreateBurst = ROOM_CREATE_BURST, roomCreateRefillPerMinute = ROOM_CREATE_REFILL_PER_MINUTE, preferenceBurst = PREFERENCE_BURST, preferenceRefillPerSecond = PREFERENCE_REFILL_PER_SECOND } = {}) {
+  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, messageBurst = MESSAGE_BURST, messageRefillPerSecond = MESSAGE_REFILL_PER_SECOND, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS, roomsPerClient = ROOMS_PER_CLIENT, roomCreateLimit = ROOM_CREATE_LIMIT, roomCreateWindowMs = ROOM_CREATE_WINDOW_MS, roomCreateBurst = ROOM_CREATE_BURST, roomCreateRefillPerMinute = ROOM_CREATE_REFILL_PER_MINUTE, preferenceBurst = PREFERENCE_BURST, preferenceRefillPerSecond = PREFERENCE_REFILL_PER_SECOND } = {}) {
     this.now = now;
     this.random = random;
     this.randomBytes = randomBytes;
     this.idleLimitMs = idleLimitMs;
     this.abandonedLimitMs = abandonedLimitMs;
     this.onClose = onClose;
+    this.onError = typeof onError === 'function' ? onError : null;
+    this.maxRoomErrors = Math.max(1, maxRoomErrors);
     this.maxRooms = maxRooms;
     this.messageBurst = messageBurst;
     this.messageRefillPerSecond = messageRefillPerSecond;
@@ -117,13 +122,22 @@ class RoomManager {
   // until a trustworthy source is configured, and null means "do not enforce per-client caps".
   connect(socket, { clientKey = null } = {}) {
     if (!socket || typeof socket.send !== 'function') throw new TypeError('A WebSocket-like client is required.');
-    this.sessions.set(socket, null);
-    this.clientKeys.set(socket, typeof clientKey === 'string' && clientKey ? clientKey : null);
+    // A socket that already has a session (or has had one) keeps it: only disconnect() removes a socket from this
+    // table. An implicit reconnect from receive() must not erase the identity the connection handler supplied.
+    if (!this.sessions.has(socket)) this.sessions.set(socket, null);
+    const key = typeof clientKey === 'string' && clientKey ? clientKey : this.clientKeys.get(socket) || null;
+    this.clientKeys.set(socket, key);
     safeSend(socket, { type: 'connected', protocol: 1 });
   }
 
   clientKeyOf(socket) {
     return this.clientKeys.get(socket) || null;
+  }
+
+  // A socket whose session ended stays in the table with a null session: it can no longer act or implicitly
+  // reconnect, but keeps its client key. disconnect() is the only place that removes a socket from the table.
+  retireSession(socket) {
+    this.sessions.set(socket, null);
   }
 
   // One failure bucket per client key, or the single shared bucket when the key is unknown. Bounded so a
@@ -532,7 +546,9 @@ class RoomManager {
   // close is ignored). It is deliberately not closed from here, otherwise two tabs sharing one token would keep
   // reconnecting over each other forever.
   detachSuperseded(previousSocket, nextSocket) {
-    if (previousSocket && previousSocket !== nextSocket) this.sessions.delete(previousSocket);
+    // The socket stays in the session table with a null session so it can never implicitly reconnect (which would
+    // send a second "connected" and, before this, wipe its client key); disconnect() is the only remover.
+    if (previousSocket && previousSocket !== nextSocket) this.retireSession(previousSocket);
   }
 
   startRound(socket) {
@@ -543,7 +559,8 @@ class RoomManager {
     room.roundNumber += 1;
     room.lastActivityAt = this.now();
     this.beginRound(room);
-    this.broadcast(room, { type: 'round.started', state: this.snapshot(room) });
+    // beginRound's onChange already broadcast and recorded this state; resend that exact revision, not a fresh one.
+    this.broadcast(room, { type: 'round.started', state: room.lastBroadcastState || this.snapshot(room) });
   }
 
   rematch(socket) {
@@ -554,24 +571,26 @@ class RoomManager {
     const host = session.role === 'host' && room.host.connected && room.host.socket === socket;
     if (!host && !(player && this.canRematchWithoutHost(room))) return this.error(socket, 'HOST_ONLY', 'Wait for the host or until the host has been away for ten seconds.');
     if (room.phase !== 'results') return this.error(socket, 'ROUND_NOT_FINISHED', 'A rematch is available after the round ends.');
+    // A rematch cannot replace players; without two of them on the line the new round would end on its first tick.
+    if (room.players.filter(item => item.connected).length < 2) return this.error(socket, 'NEED_TWO_PLAYERS', 'At least two connected players are needed to start a rematch.');
     room.roundNumber += 1;
     room.lastActivityAt = this.now();
     this.beginRound(room);
-    this.broadcast(room, { type: 'round.started', state: this.snapshot(room) });
+    this.broadcast(room, { type: 'round.started', state: room.lastBroadcastState || this.snapshot(room) });
   }
 
   leaveRoom(socket) {
     const session = this.sessions.get(socket);
     if (!session) return this.error(socket, 'NOT_IN_ROOM', 'You are not in a room.');
     const room = this.rooms.get(session.roomCode);
-    if (!room) { this.sessions.delete(socket); return; }
+    if (!room) { this.retireSession(socket); return; }
     if (session.role === 'host') {
       this.error(socket, 'HOST_CANNOT_LEAVE', 'The host can close the room from the stream view.');
       return;
     }
     if (session.role === 'spectator') {
       room.spectators = room.spectators.filter(item => item.id !== session.spectatorId);
-      this.sessions.delete(socket);
+      this.retireSession(socket);
       safeSend(socket, { type: 'room.left', code: room.code });
       return;
     }
@@ -584,9 +603,11 @@ class RoomManager {
       player.connected = false;
       player.socket = null;
       player.lastDisconnectedAt = this.now();
-      if (room.engine) room.engine.playerDisconnected(player.id, this.now());
+      // Leaving is final for this seat (no reconnect is expected), unlike a dropped socket.
+      player.token = null;
+      if (room.engine) room.engine.playerLeft(player.id, this.now());
     }
-    this.sessions.delete(socket);
+    this.retireSession(socket);
     room.lastActivityAt = this.now();
     safeSend(socket, { type: 'room.left', code: room.code });
     this.publishIfUnchanged(room, revision);
@@ -688,14 +709,39 @@ class RoomManager {
     room.lastActivityAt = this.now();
   }
 
+  // Errors are reported through the host's logger; a logger that throws must not stop the tick loop.
+  logRoomError(error, room) {
+    try { (this.onError || console.error)(error, room && room.code); } catch (_) { /* logging must not throw */ }
+  }
+
+  // A broken room is reported and retried, but after maxRoomErrors consecutive failures in the same loop it is
+  // closed so one bug cannot keep consuming a tick (and the log) forever. The counters are per source: a room whose
+  // sweep always throws is not absolved by ticks that happen to succeed between sweeps.
+  reportRoomError(room, error, source = 'tick') {
+    this.logRoomError(error, room);
+    room.errorCounts ||= {};
+    room.errorCounts[source] = (room.errorCounts[source] || 0) + 1;
+    if (room.errorCounts[source] < this.maxRoomErrors) return false;
+    room.errorCounts[source] = 0;
+    try { this.closeRoom(room, 'Room closed after repeated errors.'); } catch (closeError) {
+      this.logRoomError(closeError, room);
+    }
+    return true;
+  }
+
   tick() {
     const now = this.now();
     for (const room of this.rooms.values()) {
-      this.pruneSpectators(room, now);
-      if (room.engine && room.phase === 'playing') room.engine.tick(now);
-      if (!room.host.absenceReadyBroadcast && this.canRematchWithoutHost(room, now)) {
-        room.host.absenceReadyBroadcast = true;
-        this.broadcastDelta(room);
+      try {
+        this.pruneSpectators(room, now);
+        if (room.engine && room.phase === 'playing') room.engine.tick(now);
+        if (!room.host.absenceReadyBroadcast && this.canRematchWithoutHost(room, now)) {
+          room.host.absenceReadyBroadcast = true;
+          this.broadcastDelta(room);
+        }
+        room.errorCounts && (room.errorCounts.tick = 0);
+      } catch (error) {
+        this.reportRoomError(room, error, 'tick');
       }
     }
   }
@@ -716,7 +762,7 @@ class RoomManager {
     const sockets = [room.host.socket, ...room.players.map(player => player.socket), ...room.spectators.map(spectator => spectator.socket)].filter(Boolean);
     for (const socket of sockets) {
       safeSend(socket, { type: 'room.closed', code: room.code, reason });
-      this.sessions.delete(socket);
+      this.retireSession(socket);
     }
     this.rooms.delete(room.code);
     if (typeof this.onClose === 'function') this.onClose(room.code, reason);
@@ -727,14 +773,19 @@ class RoomManager {
     const now = this.now();
     const closed = [];
     for (const room of this.rooms.values()) {
-      // lastActivityAt, not the host's disconnect time: every join, leave and disconnect refreshes it, so the limit
-      // runs from when the last person left, and a visitor in the meantime restarts it.
-      if (this.isAbandoned(room) && now - room.lastActivityAt >= this.abandonedLimitMs) {
-        closed.push(room.code);
-        this.closeRoom(room, 'Room closed because the host left.');
-      } else if (now - room.lastActivityAt >= this.idleLimitMs) {
-        closed.push(room.code);
-        this.closeRoom(room, 'Room closed after ten minutes without activity.');
+      try {
+        // lastActivityAt, not the host's disconnect time: every join, leave and disconnect refreshes it, so the limit
+        // runs from when the last person left, and a visitor in the meantime restarts it.
+        if (this.isAbandoned(room) && now - room.lastActivityAt >= this.abandonedLimitMs) {
+          closed.push(room.code);
+          this.closeRoom(room, 'Room closed because the host left.');
+        } else if (now - room.lastActivityAt >= this.idleLimitMs) {
+          closed.push(room.code);
+          this.closeRoom(room, 'Room closed after ten minutes without activity.');
+        }
+        room.errorCounts && (room.errorCounts.sweep = 0);
+      } catch (error) {
+        if (this.reportRoomError(room, error, 'sweep') && !closed.includes(room.code)) closed.push(room.code);
       }
     }
     return closed;
@@ -823,7 +874,7 @@ class RoomManager {
     }
     const room = this.rooms.get(session.roomCode);
     if (!room) {
-      this.sessions.delete(socket);
+      this.retireSession(socket);
       this.error(socket, 'ROOM_NOT_FOUND', 'That room has closed.');
       return { room: null, session: null };
     }

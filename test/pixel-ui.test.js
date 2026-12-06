@@ -216,15 +216,15 @@ describe('the backdrop tick (pattern-tick.js)', () => {
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The adapter in the real page (jsdom). The page's clock is manual: time is advanced by hand, in step with the animation frames.
-let boot = null;
-try { ({ boot } = require('./helpers/client-harness')); } catch (error) { boot = null; }
+// A missing jsdom/@napi-rs/canvas dependency must fail this suite, never silently skip it (docs/testing.md).
+const { boot } = require('./helpers/client-harness');
 const fire = (page, target, type, init = {}, pointerType = 'mouse') => {
   const event = new page.window.MouseEvent(type, { bubbles: true, cancelable: true, ...init });
   if (pointerType) Object.defineProperty(event, 'pointerType', { value: pointerType });
   target.dispatchEvent(event); return event;
 };
 
-describe('the pixel UI in the real page: the cursor trail (pixel-ui.js)', { skip: !boot && 'the jsdom harness is not available' }, () => {
+describe('the pixel UI in the real page: the cursor trail (pixel-ui.js)', () => {
   const setup = async (options = {}) => {
     const { installPixelUi } = await load('pixel-ui.js'); const page = await boot(HTML_PATH, { manualAnimationFrame: true });
     const root = page.document.documentElement;
@@ -360,7 +360,7 @@ describe('the pixel UI in the real page: the cursor trail (pixel-ui.js)', { skip
   });
 });
 
-describe('the pixel UI in the real page: rows, the wordmark and the hooks into the stage (pixel-ui.js)', { skip: !boot && 'the jsdom harness is not available' }, () => {
+describe('the pixel UI in the real page: rows, the wordmark and the hooks into the stage (pixel-ui.js)', () => {
   const setup = async (options = {}) => {
     const { installPixelUi } = await load('pixel-ui.js'); const page = await boot(HTML_PATH, { manualAnimationFrame: true });
     const doc = page.document; const root = doc.documentElement;
@@ -420,7 +420,8 @@ describe('the pixel UI in the real page: rows, the wordmark and the hooks into t
     } finally { page.close(); }
   });
 
-  test('detached rows are actually collectable (needs --expose-gc, skipped otherwise)', { skip: !global.gc && 'no global.gc' }, async () => {
+  test('detached rows are actually collectable', async () => {
+    assert.equal(typeof global.gc, 'function', 'the leak test needs --expose-gc; npm test sets it, or run node --expose-gc --test test/pixel-ui.test.js');
     const { page, doc, over } = await setup();
     try {
       const list = doc.getElementById('room-player-list');

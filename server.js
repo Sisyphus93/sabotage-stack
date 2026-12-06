@@ -14,6 +14,14 @@ const generatedCspHashes = require('./public/csp-hashes.json');
 // outright past the global ceiling so a spread of addresses cannot exhaust file descriptors.
 const CLIENTS_PER_KEY = 30;
 const MAX_SOCKETS = 2000;
+// SIGTERM must finish well inside Render's 30 s SIGKILL window even when a peer never completes a close handshake.
+const SHUTDOWN_GRACE_MS = 4_000;
+function delay(ms) {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, Math.max(0, ms));
+    timer.unref?.();
+  });
+}
 const PROJECT_ROOT = __dirname;
 const HTML_PATH = path.join(PROJECT_ROOT, 'sabotage-stack.html');
 // The exact-match static allowlist: the 3D bundle plus the content-versioned font and typeface files named by the build
@@ -204,7 +212,9 @@ function clientKeyResolver(source = process.env.CLIENT_IP_SOURCE) {
   return () => null;
 }
 
-function createGameServer({ root = PROJECT_ROOT, roomManager = new RoomManager(), onError = console.error, clientKeyFor = clientKeyResolver(), clientsPerKey = CLIENTS_PER_KEY, maxSockets = MAX_SOCKETS } = {}) {
+function createGameServer({ root = PROJECT_ROOT, roomManager = null, onError = console.error, clientKeyFor = clientKeyResolver(), clientsPerKey = CLIENTS_PER_KEY, maxSockets = MAX_SOCKETS, shutdownGraceMs = SHUTDOWN_GRACE_MS } = {}) {
+  roomManager ||= new RoomManager({ onError });
+  if (typeof roomManager.onError !== 'function') roomManager.onError = onError;
   const htmlPath = path.join(root, 'sabotage-stack.html');
   const assets = assetsFor(root);
   const server = http.createServer((request, response) => {
@@ -288,14 +298,36 @@ function createGameServer({ root = PROJECT_ROOT, roomManager = new RoomManager()
   }, 30_000);
   heartbeat.unref?.();
 
-  async function close() {
-    clearInterval(gameTick);
-    clearInterval(idleSweep);
-    clearInterval(heartbeat);
-    for (const room of roomManager.rooms.values()) roomManager.closeRoom(room, 'Server shutting down.');
-    for (const socket of wss.clients) socket.close(1001, 'Server shutting down');
-    await new Promise(resolve => wss.close(() => resolve()));
-    if (server.listening) await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  let shuttingDown = null;
+  function close() {
+    if (shuttingDown) return shuttingDown;
+    const graceMs = Math.max(0, Number(shutdownGraceMs) || 0);
+    shuttingDown = (async () => {
+      clearInterval(gameTick);
+      clearInterval(idleSweep);
+      clearInterval(heartbeat);
+      // A throwing room teardown (or a corrupt room) must not skip the bounded socket cleanup below.
+      for (const room of [...roomManager.rooms.values()]) guarded(() => roomManager.closeRoom(room, 'Server shutting down.'));
+      // Idle HTTP keep-alive sockets have no request to finish: let them go before waiting on anything.
+      server.closeIdleConnections?.();
+      const wssClosed = new Promise(resolve => wss.close(() => resolve()));
+      for (const socket of wss.clients) {
+        try { socket.close(1001, 'Server shutting down'); } catch (_) { /* already closing */ }
+      }
+      const serverClosed = server.listening
+        ? new Promise((resolve, reject) => server.close(error => (error ? reject(error) : resolve())))
+        : Promise.resolve();
+      const settled = Promise.all([wssClosed, serverClosed]);
+      settled.catch(() => { /* re-observed after the grace timer */ });
+      // A peer that never answers the close frame (sleeping mobile tab) must not hold the deploy open.
+      try { await Promise.race([settled, delay(graceMs)]); } catch (error) { guarded(() => onError(error)); }
+      for (const socket of wss.clients) {
+        try { socket.terminate(); } catch (_) { /* already gone */ }
+      }
+      server.closeAllConnections?.();
+      try { await Promise.race([settled, delay(graceMs)]); } catch (error) { guarded(() => onError(error)); }
+    })();
+    return shuttingDown;
   }
 
   return { server, wss, roomManager, close };

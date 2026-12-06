@@ -50,7 +50,12 @@ inside the module.
 - **RoundEngine**: passes wall-clock `now`. `consumeDropEffects` remains as a
   thin method that adopts the landing result and returns the ended Effects. It
   keeps `teamSabotageQueue` / `pendingSabotage`, which decide *when* an Effect
-  starts on a turn, and only asks whether the list is empty.
+  starts on a turn, and only asks whether the list is empty. In Teamwork an
+  until-drop Effect stays with its target through a short disconnect (F-009),
+  but a permanent `room.leave` releases it immediately; either path hands it to
+  the next active player, or returns it to the front of the queue when nobody
+  can land it. `teamSabotageQueue` is bounded so a stalled round cannot grow it
+  without limit.
 - **Solo page**: one contiguous block (`soloEffectPolicy` … `clearSoloEffects`).
   It passes `game.elapsed * 1000` as `now`. Solo pause skips `updateGame`, so the
   clock stops and no pause shift is needed. `game.effects` holds the list;

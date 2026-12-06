@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-let boot = null; let skipReason = null;
-try { ({ boot } = require('./helpers/client-harness')); } catch (error) { skipReason = `Client harness failed to load on Node ${process.version}: ${error.message} (run npm ci if dependencies are missing)`; }
+// A missing jsdom/@napi-rs/canvas dependency must fail this suite, never silently skip it (docs/testing.md).
+const { boot } = require('./helpers/client-harness');
 const HTML = path.join(__dirname, '..', 'sabotage-stack.html');
 
-describe('Spotlight (real client page)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Spotlight (real client page)', () => {
   test('the player-facing description no longer claims a partial darkening', () => {
     const html = fs.readFileSync(HTML, 'utf8');
     assert.equal(/Darkens the field by \d+%/.test(html), false);
@@ -22,7 +22,7 @@ describe('Spotlight (real client page)', skipReason ? { skip: skipReason } : {},
 
 // F-001: the playfield is the largest 360:520 box that fits the viewport, never a postage stamp.
 // jsdom does no layout, so the sizing contract is checked at the source and the scroll reset behaviourally.
-describe('Layout: the playfield keeps a minimum size (F-001)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Layout: the playfield keeps a minimum size (F-001)', () => {
   test('every height-driven stage width keeps its 240px floor', () => {
     const html = fs.readFileSync(HTML, 'utf8');
     const style = html.slice(html.indexOf('<style>'), html.indexOf('</style>'));
@@ -55,7 +55,7 @@ describe('Layout: the playfield keeps a minimum size (F-001)', skipReason ? { sk
 });
 
 // F-002: make solo's auto-drop adjustable without changing the one-click default run.
-describe('Solo auto-drop assist choices (F-002)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Solo auto-drop assist choices (F-002)', () => {
   const AUTO_DROP_STORAGE_KEY = 'sabotage-stack-solo-auto-drop-v1';
 
   test('the default stays at 3.5 seconds and a chosen setting persists across reloads', async () => {
@@ -125,7 +125,7 @@ describe('Solo auto-drop assist choices (F-002)', skipReason ? { skip: skipReaso
 });
 
 // F-003: vote shortcuts must work when the game's normal controls hold keyboard focus.
-describe('Keyboard vote shortcuts work from interactive focus (F-003)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Keyboard vote shortcuts work from interactive focus (F-003)', () => {
   test('digits and numpad digits vote from Drop, canvas, and Menu; typing controls keep their keys', async () => {
     const page = await boot(HTML, {
       storage: { 'sabotage-stack-solo-auto-drop-v1': 'off' },
@@ -169,7 +169,7 @@ describe('Keyboard vote shortcuts work from interactive focus (F-003)', skipReas
 });
 
 // F-004: phone players can reach the live vote and effect from the stage, and scroll everywhere else.
-describe('Mobile vote and touch access (F-004)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Mobile vote and touch access (F-004)', () => {
   test('the stage vote strip mirrors the live vote and returns to the normal HUD when closed', async () => {
     const page = await boot(HTML, {
       storage: { 'sabotage-stack-solo-auto-drop-v1': 'off' },
@@ -253,7 +253,7 @@ describe('Mobile vote and touch access (F-004)', skipReason ? { skip: skipReason
   });
 });
 
-describe('Game status announcements (F-011)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Game status announcements (F-011)', () => {
   test('solo announces vote options, winner description and effect end through a polite region', async () => {
     const page = await boot(HTML, { storage: { 'sabotage-stack-solo-auto-drop-v1': 'off' }, manualAnimationFrame: true });
     try {
@@ -282,7 +282,7 @@ describe('Game status announcements (F-011)', skipReason ? { skip: skipReason } 
   });
 });
 
-describe('Space key respects focused controls (F-012)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Space key respects focused controls (F-012)', () => {
   function key(page, target, type, repeat = false) {
     const event = new page.window.KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true, cancelable: true, repeat });
     target.dispatchEvent(event);
@@ -352,7 +352,7 @@ describe('Space key respects focused controls (F-012)', skipReason ? { skip: ski
   });
 });
 
-describe('Solo vote choices explain and confirm the pick (F-013)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Solo vote choices explain and confirm the pick (F-013)', () => {
   test('descriptions, selected state and weighted confirmation stay in sync across both vote controls', async () => {
     const page = await boot(HTML, { storage: { 'sabotage-stack-solo-auto-drop-v1': 'off' }, manualAnimationFrame: true, seed: 2 });
     try {
@@ -389,7 +389,7 @@ describe('Solo vote choices explain and confirm the pick (F-013)', skipReason ? 
   });
 });
 
-describe('Multiplayer onboarding (F-016)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Multiplayer onboarding (F-016)', () => {
   test('setup requirements are available before hosting and the guide explains both modes', async () => {
     const page = await boot(HTML);
     try {
@@ -408,7 +408,7 @@ describe('Multiplayer onboarding (F-016)', skipReason ? { skip: skipReason } : {
   });
 });
 
-describe('Motion preference (F-017)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Motion preference (F-017)', () => {
   test('defaults to device settings, supports overrides, persists, and updates guide eligibility', async () => {
     const page = await boot(HTML, { reducedMotion: true });
     let restored = null;
@@ -434,7 +434,7 @@ describe('Motion preference (F-017)', skipReason ? { skip: skipReason } : {}, ()
   });
 });
 
-describe('Top-block centre reference (F-018)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Top-block centre reference (F-018)', () => {
   test('the guide explains the centre tick and the perfect window stays 3 pixels', async () => {
     const page = await boot(HTML, { manualAnimationFrame: true });
     try {
@@ -448,7 +448,7 @@ describe('Top-block centre reference (F-018)', skipReason ? { skip: skipReason }
   });
 });
 
-describe('Solo auto-drop countdown ring', skipReason ? { skip: skipReason } : {}, () => {
+describe('Solo auto-drop countdown ring', () => {
   test('appears after the first second of a block, drains with the clock and turns urgent in the last second', async () => {
     const page = await boot(HTML, { manualAnimationFrame: true, storage: { 'sabotage-stack-solo-auto-drop-v1': '10' } });
     try {
@@ -466,7 +466,7 @@ describe('Solo auto-drop countdown ring', skipReason ? { skip: skipReason } : {}
   });
 });
 
-describe('Practice entry point (F-020)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Practice entry point (F-020)', () => {
   test('practice is player-facing, scoreless and accessible from the title only', async () => {
     const page = await boot(HTML, { manualAnimationFrame: true });
     try {
@@ -489,7 +489,7 @@ describe('Practice entry point (F-020)', skipReason ? { skip: skipReason } : {},
   });
 });
 
-describe('Connection wait and recovery (F-021)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Connection wait and recovery (F-021)', () => {
   test('stalled host connection offers retry and solo, ignores the old socket, and clears timers', async () => {
     const sockets = [];
     class HangingSocket {
@@ -563,7 +563,7 @@ describe('Phone text sizing (F-022)', () => {
   });
 });
 
-describe('Teamwork effect duration explanation (F-024)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Teamwork effect duration explanation (F-024)', () => {
   test('the guide distinguishes one player’s three landings from three team landings', async () => {
     const page = await boot(HTML);
     try {
@@ -580,7 +580,7 @@ describe('Teamwork effect duration explanation (F-024)', skipReason ? { skip: sk
   });
 });
 
-describe('Sound preference (F-027)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Sound preference (F-027)', () => {
   test('persists the choice and only creates audio after a subsequent user gesture', async () => {
     const contexts = [];
     const param = () => ({ value: 0, setTargetAtTime(){}, setValueAtTime(){}, cancelScheduledValues(){}, linearRampToValueAtTime(){}, exponentialRampToValueAtTime(){} });
@@ -610,7 +610,7 @@ describe('Sound preference (F-027)', skipReason ? { skip: skipReason } : {}, () 
   });
 });
 
-describe('Screen headings and labels (F-028)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Screen headings and labels (F-028)', () => {
   test('each screen has a level-one heading and named groups have semantic roles', async () => {
     const page = await boot(HTML);
     try {
@@ -634,7 +634,7 @@ describe('Screen headings and labels (F-028)', skipReason ? { skip: skipReason }
   });
 });
 
-describe('Optional position tone (A-04)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Optional position tone (A-04)', () => {
   test('requires sound, follows mover position, persists, and stops when disabled or leaving play', async () => {
     const oscillators = [];
     const param = () => ({ value: 0, values: [], setValueAtTime(v){ this.values.push(v); }, setTargetAtTime(v){ this.values.push(v); }, cancelScheduledValues(){}, linearRampToValueAtTime(){}, exponentialRampToValueAtTime(){} });
@@ -669,7 +669,7 @@ describe('Optional position tone (A-04)', skipReason ? { skip: skipReason } : {}
   });
 });
 
-describe('Stage overlay separation (A-06)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Stage overlay separation (A-06)', () => {
   test('the drop hint and chat flavour are outside the drawing surface', async () => {
     const page = await boot(HTML);
     try {
@@ -693,7 +693,7 @@ describe('Sunset motion chip (A-07)', () => {
   });
 });
 
-describe('Button context menus (A-10)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Button context menus (A-10)', () => {
   test('buttons allow context menus while the game canvas retains its own suppression', async () => {
     const page = await boot(HTML);
     try {
@@ -720,7 +720,7 @@ describe('Competitive viewer board sizing (A-11)', () => {
   });
 });
 
-describe('Solo pause (A-13)', skipReason ? { skip: skipReason } : {}, () => {
+describe('Solo pause (A-13)', () => {
   test('freezes motion, auto-drop and votes, rejects inputs and resumes without a time jump', async () => {
     const page = await boot(HTML, { manualAnimationFrame: true, storage: { 'sabotage-stack-solo-auto-drop-v1': 'off' }, seed: 2 });
     try {
@@ -758,7 +758,7 @@ describe('Solo pause (A-13)', skipReason ? { skip: skipReason } : {}, () => {
   });
 });
 
-test('solo pause freezes an active sabotage timer (A-13)', skipReason ? { skip: skipReason } : {}, async () => {
+test('solo pause freezes an active sabotage timer (A-13)', async () => {
   const page = await boot(HTML, { manualAnimationFrame: true, storage: { 'sabotage-stack-solo-auto-drop-v1': 'off' }, seed: 2 });
   try {
     const d = page.document; d.getElementById('start-button').click();
@@ -776,7 +776,7 @@ test('solo pause freezes an active sabotage timer (A-13)', skipReason ? { skip: 
   } finally { page.close(); }
 });
 
-describe('HUD and room hot paths (P9/P10)', skipReason ? { skip: skipReason } : {}, () => {
+describe('HUD and room hot paths (P9/P10)', () => {
   test('an unchanged HUD sync pass leaves the DOM untouched, and changed values still update', async () => {
     const page = await boot(HTML, { manualAnimationFrame: true, storage: { 'sabotage-stack-solo-auto-drop-v1': 'off' }, seed: 2 });
     try {

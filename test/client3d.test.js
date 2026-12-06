@@ -18,8 +18,8 @@ const typefaces = require('../scripts/typefaces');
 const typefaceManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'typefaces.json'), 'utf8'));
 const load = name => import(path.join(ROOT, 'client3d', name));
 
-let boot = null; let skipReason = null;
-try { ({ boot } = require('./helpers/client-harness')); } catch (error) { skipReason = `Client harness failed to load: ${error.message}`; }
+// A missing jsdom/@napi-rs/canvas dependency must fail this suite, never silently skip it (docs/testing.md).
+const { boot } = require('./helpers/client-harness');
 
 function run(script, ...args) { return spawnSync(process.execPath, [path.join(ROOT, 'scripts', script), ...args], { encoding: 'utf8' }); }
 
@@ -738,7 +738,7 @@ describe('results podium rules', () => {
   });
 });
 
-describe('host bridge in the real page', skipReason ? { skip: skipReason } : {}, () => {
+describe('host bridge in the real page', () => {
   test('the page exposes a read-only view and an on/off switch for the 3D layer', async () => {
     const page = await boot(HTML_PATH);
     try {
