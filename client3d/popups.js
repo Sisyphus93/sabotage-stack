@@ -1,6 +1,6 @@
 // Floating 3D lettering: PERFECT!, sabotage names, results numerals, and the height ruler beside the tower.
 import * as THREE from 'three';
-import { textGeometry } from './text3d.js';
+import { textGeometry, retainTextGeometry, releaseTextGeometry } from './text3d.js';
 import { easeOutBack, easeOutCubic, clamp, TAU, smoothstep } from './util.js';
 import { colorOf } from './world-common.js';
 
@@ -14,7 +14,7 @@ export class Popups {
   constructor(theme, palette) { this.group = new THREE.Group(); this.items = []; this.faceYaw = 0; this.setTheme(theme, palette); }
   setTheme(theme, palette) { this.theme = theme; this.palette = palette; this.clear(); }
   clear() { for (const item of this.items) this.dispose(item); this.items.length = 0; }
-  dispose(item) { this.group.remove(item.mesh); item.mesh.material.dispose(); }
+  dispose(item) { this.group.remove(item.mesh); releaseTextGeometry(item.mesh.geometry); item.mesh.material.dispose(); }
 
   // faceYaw: turns every label to face a camera that has been orbited round the scene (home view only; 0 elsewhere)
   // style: 'slam' (drops in huge and stamps), 'rise' (pops and drifts up), 'hold' (pops, stays until hide())
@@ -27,6 +27,7 @@ export class Popups {
     }
     const fontKey = this.palette.fontKey;
     const { geometry } = textGeometry(fontKey, text, { size, depth });
+    retainTextGeometry(geometry);
     const mesh = new THREE.Mesh(geometry, letterMaterial(this.theme, color, glow));
     mesh.castShadow = false; mesh.position.set(...position); mesh.renderOrder = 9;
     this.group.add(mesh);
@@ -77,6 +78,7 @@ export class Ruler {
       if (this.labels.has(n)) continue;
       const tick = new THREE.Mesh(this.tickGeo, this.material); tick.position.set(6, n * 22, 0); this.group.add(tick); this.ticks.push(tick);
       const { geometry } = textGeometry(this.palette.fontKey, String(n), { size: 15, depth: 3, align: 'right' });
+      retainTextGeometry(geometry);
       const label = new THREE.Mesh(geometry, this.material); label.position.set(-5, n * 22 + 0, 0); label.rotation.y = this.facing || 0; label.castShadow = false; this.group.add(label); this.labels.set(n, label);
     }
   }
@@ -86,5 +88,5 @@ export class Ruler {
     if (Math.abs(yaw - (this.facing || 0)) < 1e-5) return; this.facing = yaw;
     for (const label of this.labels.values()) label.rotation.y = yaw;
   }
-  dispose() { this.pole.geometry.dispose(); this.tickGeo.dispose(); this.material.dispose(); }
+  dispose() { for (const label of this.labels.values()) releaseTextGeometry(label.geometry); this.labels.clear(); this.pole.geometry.dispose(); this.tickGeo.dispose(); this.material.dispose(); }
 }

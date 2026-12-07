@@ -15,6 +15,11 @@ const REQUESTS = new Map();
 const fonts = new Map();
 const glyphCache = new Map();
 const textCache = new Map();
+// Winner banners carry player names, so the word cache has no natural bound: keep the most recently used entries.
+// A cached geometry may still be held by a live popup or ruler label, so eviction only frees geometry nobody uses.
+const TEXT_CACHE_LIMIT = 64;
+const cachedTextGeometries = new WeakSet();
+const textUsers = new WeakMap();
 
 function knownFace(key) { return Object.prototype.hasOwnProperty.call(faceUrls, key); }
 // The loaded face to use for a key: exact when it is known, Paper for an unknown key (the old fallback), null while a known
@@ -129,12 +134,30 @@ export function glyphGeometry(key, ch, size = 40, depth = 8, baseline = false) {
   return result;
 }
 
+// A popup or ruler label keeps a cached word's geometry alive while it is on screen. These two calls are the ownership
+// handshake that lets eviction and disposeTextCaches() free only geometry no mesh still draws.
+export function retainTextGeometry(geometry) {
+  if (geometry) textUsers.set(geometry, (textUsers.get(geometry) || 0) + 1);
+  return geometry;
+}
+
+export function releaseTextGeometry(geometry) {
+  if (!geometry) return;
+  const users = (textUsers.get(geometry) || 0) - 1;
+  if (users > 0) { textUsers.set(geometry, users); return; }
+  textUsers.delete(geometry);
+  if (!cachedTextGeometries.has(geometry)) geometry.dispose();
+}
+
 // A whole word as one merged geometry, centred in X and on the cap-height line in Y.
 export function textGeometry(key, text, { size = 40, depth = 8, tracking, align = 'center' } = {}) {
   const id = `${key}|${text}|${size}|${depth}|${tracking}|${align}`;
   const face = faceInfo(key);
   if (!face) return { geometry: new BufferGeometry(), width: 0, capHeight: 0 };
-  if (textCache.has(id)) return textCache.get(id);
+  if (textCache.has(id)) {
+    const cached = textCache.get(id); textCache.delete(id); textCache.set(id, cached); // most recently used last
+    return cached;
+  }
   const style = STYLE[key] || STYLE.paper;
   const track = (tracking == null ? style.tracking : tracking) * size;
   const { capHeight, resolution, glyphs } = face;
@@ -154,7 +177,12 @@ export function textGeometry(key, text, { size = 40, depth = 8, tracking, align 
   else { geometry = mergeGeometries(parts, false); for (const part of parts) part.dispose(); }
   if (parts.length) { geometry.translate(offset, -cap / 2, 0); geometry.computeBoundingBox(); }
   const result = { geometry, width: total, capHeight: cap };
-  textCache.set(id, result);
+  textCache.set(id, result); cachedTextGeometries.add(geometry);
+  while (textCache.size > TEXT_CACHE_LIMIT) {
+    const [oldestId, oldest] = textCache.entries().next().value;
+    textCache.delete(oldestId); cachedTextGeometries.delete(oldest.geometry);
+    if (oldest.geometry && !textUsers.has(oldest.geometry)) oldest.geometry.dispose();
+  }
   return result;
 }
 
@@ -179,7 +207,10 @@ export function layoutWord(key, text, size = 40, tracking) {
 
 export function disposeTextCaches() {
   for (const { geometry } of glyphCache.values()) if (geometry) geometry.dispose();
-  for (const { geometry } of textCache.values()) if (geometry) geometry.dispose();
+  for (const { geometry } of textCache.values()) if (geometry) {
+    cachedTextGeometries.delete(geometry);
+    if (!textUsers.has(geometry)) geometry.dispose();
+  }
   glyphCache.clear(); textCache.clear();
 }
 
