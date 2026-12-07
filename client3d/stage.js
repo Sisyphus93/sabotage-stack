@@ -21,7 +21,8 @@ import { flightFor, blendSpec } from './flight.js';
 import { TitleDirector, titlePose, captionFor, TITLE_EFFECT_IDS } from './title-effects.js';
 import { normalizeTheme, paletteFor, BALLOT_COLORS, themedBlockColor } from './palette.js';
 import { buildIcon, ICON_IDS } from './icons3d.js';
-import { hasGlyphs, faceReady, loadFace } from './text3d.js';
+import { hasGlyphs, faceReady, loadFace, disposeTextCaches } from './text3d.js';
+import { releaseSnapshotRenderer } from './snapshot.js';
 import { HoverField, offsetFromPointer } from './hover.js';
 import { PatternTick, TICK_STEP } from './pattern-tick.js';
 import { Totems, totemSlot, totemHeight } from './totems.js';
@@ -106,8 +107,8 @@ export class Stage {
     if (!faceReady(this.theme)) loadFace(this.theme).then(() => {
       if (!this.disposed && !this.pendingTheme && faceReady(this.theme) && normalizeTheme(this.host.view().theme) === this.theme) this.buildTheme(this.theme, true);
     }).catch(error => console.warn('3D typeface retry failed.', error));
-    this.engine.on('tier', tier => this.applyTier(tier));
-    this.engine.on('restored', () => this.buildTheme(this.theme, true));
+    this.offTier = this.engine.on('tier', tier => this.applyTier(tier));
+    this.offRestored = this.engine.on('restored', () => this.buildTheme(this.theme, true));
     this.interaction.activate();
     this.applyTier(this.engine.tier);
     // opening the link on the title screen: the menu is held back until SABOTAGE STACK has rained down (the page's 3D styles are always on)
@@ -142,8 +143,31 @@ export class Stage {
     this.buildTheme(theme);
   }
 
+  // Releases everything the current theme owns. buildTheme() calls it before dressing the next theme; dispose() calls it
+  // as the themed half of teardown and then releases the Stage-lifetime objects. One owner list means a themed subsystem
+  // added to buildTheme() cannot be silently omitted from teardown.
+  releaseTheme() {
+    if (this.mirror) { this.scene.remove(this.mirror.mesh); this.mirror.dispose(); this.mirror = null; }
+    if (this.world) { this.scene.remove(this.world.root); this.world.dispose(); this.world = null; }
+    if (this.popups) { this.scene.remove(this.popups.group); this.popups.clear(); this.popups = null; }
+    if (this.ruler) { this.scene.remove(this.ruler.group); this.ruler.dispose(); this.ruler = null; }
+    if (this.bricks) { this.scene.remove(this.bricks.group); this.bricks.destroy(); this.bricks = null; }
+    if (this.voxel) { this.voxel.dispose(); this.voxel = null; }
+    if (this.candidates) { this.scene.remove(this.candidates.group); this.candidates.dispose(); this.candidates = null; }
+    if (this.totems) { this.scene.remove(this.totems.group); this.totems.dispose(); this.totems = null; }
+    if (this.crown) { this.scene.remove(this.crown); this.crown.userData.dispose(); this.crown = null; }
+    if (this.titleProps) { this.scene.remove(this.titleProps.group); this.titleProps.dispose(); this.titleProps = null; }
+    if (this.title) { this.scene.remove(this.title.group); this.title.dispose(); this.title = null; }
+    if (this.arsenal) { this.scene.remove(this.arsenal.group); this.arsenal.dispose(); this.arsenal = null; }
+    this.removeBadge();
+    for (const label of this.labels) { this.scene.remove(label.mesh); label.texture.dispose(); label.mesh.material.dispose(); label.mesh.geometry.dispose(); }
+    this.labels.length = 0;
+    if (this.kit) { this.kit.dispose(); this.kit = null; }
+  }
+
   buildTheme(theme, force = false) {
-    if (this.world) { this.scene.remove(this.world.root); this.world.dispose(); }
+    if (this.disposed) return;
+    this.releaseTheme();
     this.theme = theme; this.engine.setTheme(theme); this.palette = this.engine.palette;
     // how the pointer lights the home scene: a warm lamp for paper, neon for the arcade, a cool spot for the studio
     const look = HOVER_LOOK[theme] || HOVER_LOOK.paper;
@@ -153,36 +177,23 @@ export class Stage {
     const glints = this.fx.glints.material; const blending = theme === 'paper' ? THREE.NormalBlending : THREE.AdditiveBlending;
     if (glints.blending !== blending) { glints.blending = blending; glints.needsUpdate = true; }
     this.glintBoost = theme === 'paper' ? 1 : 1.7;
-    if (this.kit) this.kit.dispose(); this.kit = new BlockKit(theme);
+    this.kit = new BlockKit(theme);
     this.world = createWorld(theme, this.engine, { crowdDensity: this.engine.tier.crowd });
-    if (this.mirror) { this.mirror.dispose(); this.mirror = null; }
     this.mirror = new FloorMirror(theme, this.palette, { hide: [this.world.sky.mesh, this.world.crowd.group, this.world.ground, this.world.motes, this.world.decor.group] }); this.world.plinth.add(this.mirror.mesh);
     this.scene.add(this.world.root); this.scene.fog = this.world.fog; this.scene.environment = this.world.envTexture;
     this.scene.environmentIntensity = theme === 'paper' ? 0.7 : 0.85; this.scene.background = null;
-    if (this.popups) { this.scene.remove(this.popups.group); this.popups.clear(); }
     this.popups = new Popups(theme, this.palette); this.scene.add(this.popups.group);
-    if (this.ruler) { this.scene.remove(this.ruler.group); this.ruler.dispose(); }
     this.ruler = new Ruler(theme, this.palette); this.scene.add(this.ruler.group);
-    if (this.bricks) { this.scene.remove(this.bricks.group); this.bricks.destroy(); }
     this.bricks = new BrickText(theme, this.palette); this.scene.add(this.bricks.group); this.heightShown = -1;
-    if (this.voxel) this.voxel.dispose();
     this.voxel = new VoxelIcons(document, theme, this.palette); this.voxel.prime([...ICON_IDS, 'empty']);
-    if (this.candidates) { this.scene.remove(this.candidates.group); this.candidates.dispose(); }
     this.candidates = new VoteCandidates(theme, this.palette, BALLOT_COLORS[theme] || BALLOT_COLORS.paper, { makeIcon: id => this.makeEmblem(id), nameOf: id => this.sabotageName(id) }); this.scene.add(this.candidates.group);
-    if (this.totems) { this.scene.remove(this.totems.group); this.totems.dispose(); }
     this.totems = new Totems(theme, this.palette); this.scene.add(this.totems.group);
-    if (this.crown) { this.scene.remove(this.crown); this.crown.userData.dispose(); }
     this.crown = buildCrown(theme); this.crown.visible = false; this.scene.add(this.crown); this.lastCrownSpark = 0;
-    if (this.titleProps) { this.scene.remove(this.titleProps.group); this.titleProps.dispose(); }
     this.titleProps = new TitleProps(theme, this.palette); this.scene.add(this.titleProps.group);
-    if (this.title) { this.scene.remove(this.title.group); this.title.dispose(); }
     this.title = new TitleStack(theme, this.palette, this.fx); this.scene.add(this.title.group);
-    if (this.arsenal) { this.scene.remove(this.arsenal.group); this.arsenal.dispose(); }
     const view = this.host.view();
     this.arsenal = new Arsenal(theme, this.palette, view.Core.SABOTAGE_CATALOGUE); this.scene.add(this.arsenal.group);
-    for (const tower of this.towerList) tower.setKit(this.kit);
-    for (const tower of this.arena) tower.setKit(this.kit);
-    this.removeBadge(); this.labels.forEach(l => { this.scene.remove(l.mesh); l.mesh.material.map.dispose(); l.mesh.material.dispose(); l.mesh.geometry.dispose(); }); this.labels.length = 0;
+    for (const tower of this.allTowers()) tower.setKit(this.kit);
     this.applyTier(this.engine.tier);
     this.mode = ''; // re-enter the current mode so everything is re-laid-out
   }
@@ -376,6 +387,7 @@ export class Stage {
   }
 
   activeTowers() { return this.mode === 'arena' || this.mode === 'celebrate' ? this.arena : this.towerList; }
+  allTowers() { return [...this.towerList, ...this.arena]; }
 
   enterMode(mode, view) {
     const previous = this.mode; this.mode = mode; this.modeTime = 0;
@@ -1132,13 +1144,21 @@ export class Stage {
   }
 
   dispose() {
+    if (this.disposed) return;
     this.disposed = true; this.pendingTheme = null;
+    if (this.offTier) { this.offTier(); this.offTier = null; }
+    if (this.offRestored) { this.offRestored(); this.offRestored = null; }
     this.interaction.dispose();
-    if (this.bricks) this.bricks.destroy(); if (this.voxel) this.voxel.dispose(); if (this.candidates) this.candidates.dispose();
     this.releaseMenu(); if (this.caption) { this.caption.el.remove(); this.caption = null; }
     this.scene.remove(this.cursorLight); this.cursorLight.dispose();
-    if (this.totems) { this.scene.remove(this.totems.group); this.totems.dispose(); }
-    if (this.crown) { this.scene.remove(this.crown); this.crown.userData.dispose(); }
+    // Towers own the moving-block outlines, plaque textures and centre ticks; release them before the shared kit.
+    for (const tower of new Set(this.allTowers())) { this.scene.remove(tower.root); tower.dispose(); }
+    this.towerList.length = 0; this.arena.length = 0; this.towers = {}; this.sinking.clear();
+    // Everything buildTheme() created for the theme, released exactly as a theme switch would release it.
+    this.releaseTheme();
+    // The particle systems and the module-level text/snapshot caches outlive individual themes.
+    this.fx.sparks.dispose(); this.fx.glints.dispose(); this.fx.confetti.dispose(); this.fx.pulses.dispose();
+    disposeTextCaches(); releaseSnapshotRenderer();
     this.engine.dispose();
   }
 }

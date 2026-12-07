@@ -4,12 +4,12 @@
 import { Stage } from './stage.js';
 import { webglSupported } from './engine.js';
 import { renderIconSprites, applyIconSprites, applyGlyphSprites, restoreFlatIcons } from './icons3d.js';
-import { snapshotTower } from './snapshot.js';
+import { snapshotTower, releaseSnapshotRenderer } from './snapshot.js';
 import { createOnceSoon } from './once-soon.js';
 import { installTactileUi } from './tactile.js';
 import { installIconTurn } from './icon-turn.js';
 import { installPixelUi } from './pixel-ui.js';
-import { loadFace, faceReady } from './text3d.js';
+import { loadFace, faceReady, disposeTextCaches } from './text3d.js';
 
 async function boot() {
   const host = window.SabotageStackHost;
@@ -83,6 +83,9 @@ async function boot() {
     if (pixel) { pixel.dispose(); pixel = null; }
     if (stage) { try { stage.dispose(); } catch (_) { /* context already gone */ } }
     if (canvas) canvas.remove();
+    // Stage.dispose() releases these too; calling them here as well keeps teardown complete even if a themed disposal
+    // threw inside it. Both calls are idempotent, and re-enabling rebuilds the caches and renderer on demand.
+    disposeTextCaches(); releaseSnapshotRenderer();
     stage = null; canvas = null; iconTheme = ''; window.__stack3d = null;
     restoreFlatIcons(doc); host.setActive(false);
     document.documentElement.style.cursor = '';
