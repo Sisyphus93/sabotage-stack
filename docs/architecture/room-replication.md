@@ -131,7 +131,11 @@ integer revisions are ignored before other checks. A missing/mismatched baseline
 invalid changes, rejected paths, or a reconstructed revision mismatch requests
 synchronization through the existing `syncPending` guard. Failed sends can retry;
 a successfully sent pending request suppresses duplicates until a snapshot is
-adopted. Disconnect/reset behavior is unchanged.
+adopted. A lost or throttled request cannot freeze the view: a `RATE_LIMITED`
+reply clears the latch and re-arms the retry timer, a socket close clears it, and
+a short fallback timer asks again if no snapshot arrives. The timer is re-armed
+after a rate-limit so an idle room still recovers instead of waiting for the next
+delta.
 
 An apply outcome is passed through the existing `applyRoomSnapshot` path. The
 reconstructed state is already a detached JSON value, so the receiver adopts that
@@ -178,7 +182,8 @@ silently introduced in this change.
 outcomes, JSON round trips over deterministic room traces, rejected-patch
 isolation, packet isolation, missing-baseline fallback, exact recovery baselines,
 and receiver baseline adoption/copy-on-write isolation under position ticks.
-Existing and extended real WebSocket tests cover recovery and request suppression.
+Existing and extended real WebSocket tests cover recovery and request suppression;
+`test/client.test.js` covers the rate-limited and unanswered fallback path.
 
 `test/publication.test.js` exercises recording sockets through RoomManager in
 both modes, including admission, reconnect, history resets, completion/rematch,
@@ -198,4 +203,6 @@ publication, with 320/20 ratios near 1x; no Render measurement is implied.
 Run `npm run sync` (`scripts/sync-shared.js`) after changing the shared module.
 Its embedded copy is between `SHARED_REPLICATION` markers in `sabotage-stack.html`.
 `node scripts/sync-shared.js --check` and the regular test suite reject a
-stale copy. No extra browser network request or build dependency is introduced.
+stale copy. `npm run sync` also refreshes `public/csp-hashes.json`, because the
+rewritten page changes its digest and inline hashes. No extra browser network
+request or third-party build dependency is introduced.

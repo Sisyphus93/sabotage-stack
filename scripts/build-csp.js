@@ -4,17 +4,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { inlineMetadata } = require('../server/content-security-policy');
 const ROOT = path.join(__dirname, '..');
-const OUT_FILE = path.join(ROOT, 'public', 'csp-hashes.json');
 
-function output() {
-  return JSON.stringify(inlineMetadata(fs.readFileSync(path.join(ROOT, 'sabotage-stack.html'), 'utf8')), null, 2) + '\n';
+function output(root = ROOT) {
+  return JSON.stringify(inlineMetadata(fs.readFileSync(path.join(root, 'sabotage-stack.html'), 'utf8')), null, 2) + '\n';
 }
-function check() {
-  return fs.existsSync(OUT_FILE) && fs.readFileSync(OUT_FILE, 'utf8') === output();
+function check(root = ROOT) {
+  const file = path.join(root, 'public', 'csp-hashes.json');
+  return fs.existsSync(file) && fs.readFileSync(file, 'utf8') === output(root);
 }
-function build() {
-  fs.mkdirSync(path.dirname(OUT_FILE), { recursive: true });
-  fs.writeFileSync(OUT_FILE, output());
+function build(root = ROOT) {
+  const file = path.join(root, 'public', 'csp-hashes.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, output(root));
 }
 if (require.main === module) {
   if (process.argv.includes('--check')) {

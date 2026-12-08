@@ -6,7 +6,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const WebSocket = require('ws');
-const { createGameServer, clientKeyResolver } = require('../server');
+const { createGameServer, clientKeyResolver, originIsSameHost } = require('../server');
 const { RoomManager } = require('../server/room-manager');
 const { rng } = require('./helpers/rng');
 
@@ -103,6 +103,27 @@ describe('HTTP hardening', () => {
   test('cross-origin WebSocket upgrades are refused', async () => {
     const { app, url } = await listen();
     try { await assert.rejects(connect(url, { Origin: 'http://evil.example' })); } finally { await app.close(); }
+  });
+
+  test('same-origin WebSocket upgrades accept uppercase hosts and explicit default ports', async () => {
+    assert.equal(originIsSameHost({ headers: { host: 'EXAMPLE.com:80', origin: 'http://example.com' } }), true);
+    assert.equal(originIsSameHost({ headers: { host: 'example.com:443', origin: 'https://Example.com' } }), true);
+    assert.equal(originIsSameHost({ headers: { host: 'example.com', origin: 'https://example.com' } }), true);
+    assert.equal(originIsSameHost({ headers: { host: '[::1]:3000', origin: 'http://[::1]:3000' } }), true);
+    assert.equal(originIsSameHost({ headers: { host: 'example.com:80', origin: 'https://example.com' } }), false, '80 is not the https default');
+    assert.equal(originIsSameHost({ headers: { host: 'example.com:8080', origin: 'http://example.com:8081' } }), false);
+    for (const host of ['evil.com/path', 'a@evil.com', 'evil.com;x=1', 'evil.com extra', '', '..', '-', 'example..com', 'example-.com', '-example.com', 'example.com:0', 'example.com:65536']) {
+      assert.equal(originIsSameHost({ headers: { host, origin: 'http://evil.com' } }), false, host);
+    }
+    assert.equal(originIsSameHost({ headers: { host: undefined, origin: 'http://example.com' } }), false);
+    assert.equal(originIsSameHost({ headers: { host: 'example.com', origin: 'file://example.com' } }), false);
+    assert.equal(originIsSameHost({ headers: { host: 'example.com' } }), true, 'non-browser clients without an Origin are unchanged');
+
+    const { app, url, port } = await listen();
+    try {
+      const same = await connect(url, { Host: `LOCALHOST:${port}`, Origin: `http://localhost:${port}` });
+      same.ws.close();
+    } finally { await app.close(); }
   });
 
   test('shutdown completes with an idle keep-alive HTTP socket and an unresponsive WebSocket', async () => {

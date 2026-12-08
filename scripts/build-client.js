@@ -104,12 +104,18 @@ async function main() {
     try { sizes = bundleSizes(); } catch (_) { /* a missing bundle is already stale */ }
     if (sizes) {
       console.log(`public/stack3d.js: ${sizes.raw} B raw, ${sizes.gzip} B gzip, ${sizes.brotli} B brotli (budget: ${BUNDLE_BUDGET.raw} B raw, ${BUNDLE_BUDGET.gzip} B gzip)`);
-      if (!withinBudget(sizes)) {
-        console.error(`public/stack3d.js is over budget: ${sizes.raw} B raw / ${sizes.gzip} B gzip (budget ${BUNDLE_BUDGET.raw} B / ${BUNDLE_BUDGET.gzip} B)`);
-        process.exit(1);
-      }
     }
-    console.log(state === 'fresh' ? 'Fonts, typefaces, client bundle and CSP hashes are up to date' : state === 'dev' ? 'public/stack3d.js is a development build: run npm run build before committing' : 'Fonts, typefaces, client bundle or CSP hashes are stale: run npm run build');
+    // A dev bundle is ~6 MB with its inline source map, so the budget check would always report "over budget" and hide
+    // the real, actionable state. Report the dev build first; the budget only applies to a committable minified bundle.
+    if (state === 'dev') {
+      console.error('public/stack3d.js is a development build: run npm run build before committing');
+      process.exit(1);
+    }
+    if (sizes && !withinBudget(sizes)) {
+      console.error(`public/stack3d.js is over budget: ${sizes.raw} B raw / ${sizes.gzip} B gzip (budget ${BUNDLE_BUDGET.raw} B / ${BUNDLE_BUDGET.gzip} B)`);
+      process.exit(1);
+    }
+    console.log(state === 'fresh' ? 'Fonts, typefaces, client bundle and CSP hashes are up to date' : 'Fonts, typefaces, client bundle or CSP hashes are stale: run npm run build');
     process.exit(state === 'fresh' ? 0 : 1);
   }
   const started = Date.now();

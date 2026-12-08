@@ -867,4 +867,67 @@ describe('HUD and room hot paths (P9/P10)', () => {
       assert.deepEqual(page.errors, []);
     } finally { page.close(); }
   });
+
+  test('a rate-limited or unanswered room.sync never freezes delta recovery', async () => {
+    const sockets = [];
+    class RecordingSocket {
+      constructor() { this.readyState = 0; this.handlers = {}; this.sent = []; sockets.push(this); }
+      addEventListener(type, handler) { this.handlers[type] = handler; }
+      send(payload) { this.sent.push(JSON.parse(payload)); }
+      close() { this.readyState = 3; if (this.handlers.close) this.handlers.close(); }
+      deliver(message) { this.handlers.message({ data: JSON.stringify(message) }); }
+    }
+    const page = await boot(HTML, { manualAnimationFrame: true, WebSocketImpl: RecordingSocket });
+    try {
+      const { document: d, window: w } = page;
+      d.getElementById('teamwork-button').click();
+      const socket = sockets[0]; socket.readyState = 1; socket.handlers.open();
+      const state = {
+        revision: 1, code: 'ABCD', mode: 'teamwork', phase: 'lobby', hostConnected: true, canStart: false,
+        canRematchWithoutHost: false, reducedMotion: false, game: null,
+        players: [{ id: 'me', name: 'Me', color: '#E3A33B', connected: true }]
+      };
+      socket.deliver({ type: 'room.joined', code: 'ABCD', role: 'player', playerId: 'me', state });
+      const mp = w.SabotageStackHost.view().mp;
+      const syncs = () => socket.sent.filter(message => message.type === 'room.sync').length;
+      const staleDelta = () => socket.deliver({ type: 'room.delta', baseRevision: 99, revision: 99, changes: [] });
+
+      staleDelta();
+      assert.equal(mp.syncPending, true, 'a mismatched revision asks for a full state');
+      assert.equal(syncs(), 1);
+      socket.deliver({ type: 'error', code: 'RATE_LIMITED', message: 'You are sending messages too quickly.' });
+      assert.equal(mp.syncPending, false, 'a rate-limited sync can be asked for again');
+      assert.notEqual(mp.syncTimer, null, 'the rate-limited request is retried after a delay');
+
+      // The room is otherwise idle: no later delta arrives to trigger the retry. The re-armed timer must ask again.
+      await page.sleep(2700);
+      assert.equal(mp.syncPending, true);
+      assert.equal(syncs(), 2, 'the rate-limited request retried without another delta');
+
+      socket.deliver({ type: 'room.state', state: { ...state, revision: 2 } });
+      assert.equal(mp.syncPending, false);
+      assert.equal(mp.syncTimer, null, 'a snapshot clears the fallback timer');
+      assert.equal(mp.room.revision, 2);
+
+      staleDelta();
+      assert.equal(mp.syncPending, true);
+      assert.equal(syncs(), 3);
+      // The server never answers that sync. The fallback timer must clear the latch and ask again on its own,
+      // even when no further delta arrives to trigger a retry.
+      await page.sleep(2700);
+      assert.equal(mp.syncPending, true);
+      assert.equal(syncs(), 4, 'the fallback timer retried room.sync instead of staying stalled');
+
+      socket.deliver({ type: 'room.state', state: { ...state, revision: 3 } });
+      assert.equal(mp.syncPending, false);
+      assert.equal(mp.syncTimer, null);
+      assert.equal(mp.room.revision, 3);
+
+      staleDelta();
+      assert.equal(mp.syncPending, true);
+      socket.close();
+      assert.equal(mp.syncPending, false, 'closing the socket clears the latch for the next connection');
+      assert.deepEqual(page.errors, []);
+    } finally { page.close(); }
+  });
 });

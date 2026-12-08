@@ -67,7 +67,8 @@ lasts (`SceneInteraction.hold` / `release`, like Macro Zoom).
 `scripts/sync-shared.js` holds a manifest of the shared modules and their
 page markers: `shared/game-core.js` goes between `SHARED_CORE` and
 `shared/room-replication.js` between `SHARED_REPLICATION`. Run `npm run sync`
-(`sync-core` and `sync-replication` are aliases). `--check` names every stale
+(`sync-core` and `sync-replication` are aliases). It also refreshes
+`public/csp-hashes.json` from the rewritten page. `--check` names every stale
 copy, and `test/shared-sync.test.js` is the one freshness test.
 
 ## Changes from before
