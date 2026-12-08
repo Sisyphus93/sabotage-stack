@@ -7,7 +7,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { WebSocketServer, WebSocket } = require('ws');
 const { RoomManager } = require('./server/room-manager');
-const { inlineHashes, documentHash, contentSecurityPolicy } = require('./server/content-security-policy');
+const { inlineHashes, documentHash, canonicalAuthority, contentSecurityPolicy } = require('./server/content-security-policy');
 const generatedCspHashes = require('./public/csp-hashes.json');
 
 // Connection ceilings: one client cannot hold more than a few dozen sockets, and the process refuses new ones
@@ -181,11 +181,16 @@ function sendFile(request, response, filePath, { type, cache, compress = true },
   });
 }
 
+// Hostnames are case-insensitive and a browser may send the scheme's default port explicitly. Compare the two
+// authorities after canonicalizing both (lowercase hostname, default port elided) instead of raw string equality.
 function originIsSameHost(request) {
   const origin = request.headers.origin;
   if (!origin) return true;
-  try { return new URL(origin).host === request.headers.host; }
-  catch (_) { return false; }
+  let parsed;
+  try { parsed = new URL(origin); } catch (_) { return false; }
+  if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) return false;
+  const host = canonicalAuthority(request.headers.host, parsed.protocol);
+  return host !== null && host === canonicalAuthority(parsed.host, parsed.protocol);
 }
 
 // Which client identity the per-client budgets key on. It must come from a source the proxy cannot let a client
@@ -224,7 +229,7 @@ function createGameServer({ root = PROJECT_ROOT, roomManager = null, onError = c
       response.end('Bad request.');
       return;
     }
-    if (request.method === 'GET' && pathname === '/healthz') {
+    if ((request.method === 'GET' || request.method === 'HEAD') && pathname === '/healthz') {
       return sendJson(response, 200, { ok: true, service: 'sabotage-stack', protocol: 1, rooms: roomManager.rooms.size });
     }
     if ((request.method === 'GET' || request.method === 'HEAD') && (pathname === '/' || pathname === '/sabotage-stack.html')) {

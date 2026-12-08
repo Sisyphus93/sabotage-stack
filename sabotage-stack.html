@@ -2483,9 +2483,10 @@ html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1
     let lastFrame = 0;
     let uiClock = 0;
     const MP_SESSION_KEY = 'sabotage-stack-room-session-v1';
+    const ROOM_SYNC_RETRY_MS = 2500;
     const multiplayer = {
       active: false, role: null, mode: null, code: null, playerId: null, resumeToken: null,
-      socket: null, connected: false, room: null, remoteGame: null, pendingAction: null, deltaBaseline: null, syncPending: false,
+      socket: null, connected: false, room: null, remoteGame: null, pendingAction: null, deltaBaseline: null, syncPending: false, syncTimer: null,
       explicitLeave: false, reconnectTimer: null, reconnectDelay: 800, pingTimer: null, connectionTimers: [],
       positionSequence: 0, lastPositionSentAt: 0, dropPending: false, lobbyViewPhase: null,
       dropRequestPrefix: Math.random().toString(36).slice(2, 10), dropRequestSequence: 0,
@@ -2632,6 +2633,29 @@ html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1
       try { socket.send(JSON.stringify(message)); return true; }
       catch (_) { return false; }
     }
+    // Delta recovery must never deadlock. A rate-limited room.sync (or one lost with the socket) used to leave
+    // syncPending true forever, so every later delta failed revision matching and silently did nothing. The latch
+    // is now cleared by the next snapshot, a RATE_LIMITED error, a socket close, and a short fallback timer that
+    // asks again in case the server is quiet and no further delta arrives to trigger it. A rate-limited request
+    // re-arms that timer without sending immediately, so an idle room still retries instead of waiting for traffic.
+    function clearRoomSyncPending() {
+      if (multiplayer.syncTimer) clearTimeout(multiplayer.syncTimer);
+      multiplayer.syncTimer = null;
+      multiplayer.syncPending = false;
+    }
+    function armRoomSyncRetry() {
+      if (multiplayer.syncTimer) clearTimeout(multiplayer.syncTimer);
+      multiplayer.syncTimer = setTimeout(() => {
+        multiplayer.syncTimer = null;
+        multiplayer.syncPending = false;
+        requestRoomSync();
+      }, ROOM_SYNC_RETRY_MS);
+    }
+    function requestRoomSync() {
+      if (multiplayer.syncPending) return;
+      multiplayer.syncPending = sendMultiplayer({ type: 'room.sync' });
+      if (multiplayer.syncPending) armRoomSyncRetry();
+    }
     function refreshMotionState() {
       reducedMotion = localReducedMotion() || Boolean(multiplayer.active && multiplayer.room && multiplayer.room.reducedMotion);
       document.documentElement.dataset.motion = reducedMotion ? 'reduced' : 'full';
@@ -2724,6 +2748,7 @@ html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1
         if (socket !== multiplayer.socket) return;
         multiplayer.connected = false;
         clearConnectionWait();
+        clearRoomSyncPending();
         clearMultiplayerPendingDrop(null, false);
         multiplayer.forceServerPosition = true;
         stopMultiplayerPing();
@@ -2819,13 +2844,13 @@ html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1
         const result = Replication.receiveDelta(multiplayer.deltaBaseline, message);
         if (result.status === 'ignore') return;
         if (result.status === 'resynchronize') {
-          if (!multiplayer.syncPending) multiplayer.syncPending = sendMultiplayer({ type: 'room.sync' });
+          requestRoomSync();
           return;
         }
         try {
           applyRoomSnapshot(result.state);
         } catch (_) {
-          if (!multiplayer.syncPending) multiplayer.syncPending = sendMultiplayer({ type: 'room.sync' });
+          requestRoomSync();
         }
         return;
       }
@@ -2890,6 +2915,10 @@ html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1
         return;
       }
       if (message.type === 'error') {
+        if (message.code === 'RATE_LIMITED' && multiplayer.syncPending) {
+          clearRoomSyncPending();
+          armRoomSyncRetry();
+        }
         if (!multiplayer.resumeToken && multiplayer.pendingAction) clearConnectionWait();
         if (message.action === 'position') return;
         if (message.action === 'drop' && message.requestId && message.requestId === multiplayer.pendingDropId) {
@@ -2936,7 +2965,7 @@ html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1
       multiplayer.resumeToken = null;
       multiplayer.room = null;
       multiplayer.deltaBaseline = null;
-      multiplayer.syncPending = false;
+      clearRoomSyncPending();
       multiplayer.remoteGame = null;
       multiplayer.lobbyViewPhase = null;
       multiplayer.pendingAction = null;
@@ -3038,7 +3067,7 @@ html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1
       const keepLobby = multiplayer.lobbyViewPhase !== null && multiplayer.lobbyViewPhase === state.phase;
       if (!keepLobby) multiplayer.lobbyViewPhase = null;
       adoptDeltaBaseline(state);
-      multiplayer.syncPending = false;
+      clearRoomSyncPending();
       multiplayer.room = state;
       refreshMotionState();
       multiplayer.code = state.code || multiplayer.code;
@@ -4625,7 +4654,13 @@ html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1
         const name = document.createElement('strong');
         name.textContent = sabotage.name;
         const description = document.createElement('span');
-        description.textContent = sabotage.effect + ' Teamwork: ' + (sabotage.id === 'crumble' ? 'lasts for 3 affected landings without a time limit. These are the next 3 team landings.' : ['portal', 'superglue', 'calipers'].includes(sabotage.id) ? 'lasts for 3 affected landings without a time limit. These are the affected player’s next 3 landings.' : 'lasts until the affected player lands a block.');
+        // The Teamwork lifetime comes from the catalogue flags, never a hand-written id list: a new team-global or
+        // drop-counted Sabotage automatically gets the right sentence, and the budget is the one shared constant.
+        description.textContent = sabotage.effect + ' Teamwork: ' + (Core.TEAM_GLOBAL_IDS.includes(sabotage.id)
+          ? `lasts for ${Core.EFFECT_DROP_BUDGET} affected landings without a time limit. These are the next ${Core.EFFECT_DROP_BUDGET} team landings.`
+          : Core.DROP_COUNTED_IDS.includes(sabotage.id)
+            ? `lasts for ${Core.EFFECT_DROP_BUDGET} affected landings without a time limit. These are the affected player’s next ${Core.EFFECT_DROP_BUDGET} landings.`
+            : 'lasts until the affected player lands a block.');
         copy.append(name, description);
         li.append(icon, copy);
         elements.sabotageList.append(li);

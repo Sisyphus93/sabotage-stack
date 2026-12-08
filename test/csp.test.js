@@ -3,10 +3,12 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { createGameServer } = require('../server');
+const { contentSecurityPolicy } = require('../server/content-security-policy');
 
 test('build/check CLI rejects script and stylesheet drift until hashes are regenerated', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-csp-'));
@@ -94,6 +96,55 @@ test('HTML GET, HEAD and revalidation responses enforce hash-based CSP and deny 
           assert.equal(response.headers.get('content-security-policy'), policy);
         }
       }
+    }
+  } finally { await app.close(); }
+});
+
+test('CSP canonicalizes uppercase and default-port Host headers into same-host WebSocket sources', () => {
+  const policy = host => contentSecurityPolicy({ scripts: [], styles: [] }, host);
+  for (const host of ['Example.com', 'EXAMPLE.COM', 'example.com:80']) {
+    assert.match(policy(host), /connect-src 'self' ws:\/\/example\.com wss:\/\/example\.com$/, host);
+  }
+  // A non-default port (including an explicit 443 under a TLS-terminating proxy) stays in the source.
+  assert.match(policy('Example.com:443'), /ws:\/\/example\.com:443 wss:\/\/example\.com:443$/);
+  assert.match(policy('example.com:3000'), /ws:\/\/example\.com:3000 wss:\/\/example\.com:3000$/);
+  assert.match(policy('[::1]:3000'), /ws:\/\/\[::1\]:3000 wss:\/\/\[::1\]:3000$/);
+  // Values that are not a bare host must not inject or extend the policy.
+  for (const host of ['example.com/path', 'a@example.com', 'example.com;x=1', 'exa mple.com', '', '..', '-', 'example..com', 'example-.com', '-example.com', 'example.com:0', 'example.com:65536', undefined]) {
+    assert.match(policy(host), /connect-src 'self'$/, String(host));
+  }
+});
+
+test('HEAD /healthz answers like GET without a body', async () => {
+  const app = createGameServer();
+  try {
+    await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${app.server.address().port}/healthz`;
+    const get = await fetch(url);
+    const head = await fetch(url, { method: 'HEAD' });
+    assert.equal(get.status, 200);
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get('content-type'), get.headers.get('content-type'));
+    assert.equal(head.headers.get('content-length'), get.headers.get('content-length'));
+    assert.equal(await head.text(), '', 'a HEAD response carries no body');
+    assert.deepEqual(JSON.parse(await get.text()), { ok: true, service: 'sabotage-stack', protocol: 1, rooms: 0 });
+  } finally { await app.close(); }
+});
+
+test('the HTML policy keeps WebSocket sources for uppercase and explicitly default-port Host headers', async () => {
+  const app = createGameServer();
+  try {
+    await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+    const port = app.server.address().port;
+    const policyFor = host => new Promise((resolve, reject) => {
+      const request = http.get({ host: '127.0.0.1', port, path: '/', headers: { host } }, response => {
+        response.resume();
+        response.on('end', () => resolve(response.headers['content-security-policy']));
+      });
+      request.on('error', reject);
+    });
+    for (const host of ['Example.com', 'example.com:80']) {
+      assert.match(await policyFor(host), /connect-src 'self' ws:\/\/example\.com wss:\/\/example\.com$/, host);
     }
   } finally { await app.close(); }
 });

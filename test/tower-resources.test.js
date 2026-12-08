@@ -116,6 +116,40 @@ describe('Teamwork name plaques share their resources', () => {
   });
 });
 
+describe('Crumble debris and the Shell Game decoy', () => {
+  test('Crumble shards get the extra pop and double tumble their kind promises', async () => {
+    const { tower } = await makeTower('paper');
+    tower.random = () => 0.75;
+    const spawn = kind => {
+      const before = tower.world.bodies.length;
+      tower.spawnPiece({ kind, left: 10, right: 120, level: 1, color: '#2F8478' });
+      return tower.world.bodies[before];
+    };
+    // The shared Landing tags Crumble's trimmed edges and overhangs `kind: 'crumb'`. Only crumb gets the flourish.
+    const overhang = spawn('overhang'); const crumb = spawn('crumb');
+    assert.equal(overhang.vel[1], -10 + 0.75 * 70);
+    assert.equal(crumb.vel[1], overhang.vel[1] + 60, 'a crumb pops 60 px/s higher');
+    assert.equal(crumb.angVel[0], overhang.angVel[0] * 2, 'and tumbles twice as fast');
+  });
+
+  test('the Shell Game decoy is rebuilt when the tower narrows instead of stretching one wide mesh', async () => {
+    const shellState = width => ({
+      id: 'solo', teamPlacers: false, blocks: [Core.makeBase()], fallen: [],
+      moving: { left: 90, width: 180, level: 1, color: '#2F8478', decoy: { left: 20, width, direction: -1, level: 1 } },
+      effect: { id: 'double', elapsed: 1 }, helpers: Core, phase: 'playing', collapsed: false, reduced: false
+    });
+    const { tower } = await makeTower('paper');
+    let clock = 0; const frame = width => { clock += 0.016; tower.sync(shellState(width), 0.016, clock); return tower.decoy; };
+    const wide = frame(200);
+    assert.equal(wide.userData.baseW, 200);
+    const narrow = frame(30);
+    assert.notEqual(narrow, wide, 'a 200 px decoy is not distorted down to 30 px');
+    assert.equal(narrow.userData.baseW, 30);
+    assert.equal(frame(34), narrow, 'a small width change reuses the cached mesh');
+    assert.notEqual(frame(60), narrow, 'a large width change rebuilds it again');
+  });
+});
+
 describe('Sunset block outlines share one material per kit', () => {
   test('every block of a Sunset kit draws its edges with the same material, and a theme change releases it once', async () => {
     const { kit } = await makeTower('sunset');

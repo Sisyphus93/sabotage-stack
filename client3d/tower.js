@@ -9,6 +9,10 @@ import { clamp, damp, rng, sign, hexToRgb01 } from './util.js';
 export const levelY = level => level * BLOCK_H + BLOCK_H / 2;
 export const boardX = x => x - BOARD_W / 2;
 const MAX_BODIES = 70;
+// A mover or decoy mesh is rebuilt when the incoming width leaves this band, so rounded bevels and UVs are never
+// stretched from a much wider or narrower cached mesh.
+const GEOMETRY_REBUILD_MIN = 0.82;
+const GEOMETRY_REBUILD_MAX = 1.22;
 // The moving block counts as gone below this opacity, exactly as the flat renderer draws nothing at or under it (Peekaboo).
 export const MOVER_MIN_ALPHA = 0.01;
 const CENTRE_TICK_H = 7; // board units, as tall as the 2D tick was
@@ -195,7 +199,7 @@ export class Tower {
     }
     const color = m.color || '#2F8478';
     const baseWidth = Math.max(4, m.width);
-    if (!this.mover || this.mover.userData.color !== color || this.mover.userData.theme !== this.kit.theme || baseWidth / this.mover.userData.baseW > 1.22 || baseWidth / this.mover.userData.baseW < 0.82) {
+    if (!this.mover || this.mover.userData.color !== color || this.mover.userData.theme !== this.kit.theme || baseWidth / this.mover.userData.baseW > GEOMETRY_REBUILD_MAX || baseWidth / this.mover.userData.baseW < GEOMETRY_REBUILD_MIN) {
       if (this.mover) { this.disposeMoverEdges(); this.body.remove(this.mover); }
       if (this.moverMaterial) this.moverMaterial.dispose();
       this.moverMaterial = this.kit.uniqueMaterial(color);
@@ -250,11 +254,16 @@ export class Tower {
     }
     // shell-game decoy
     if (effectId === 'double' && m.decoy) {
-      if (!this.decoy || this.decoy.userData.color !== (m.decoy.color || color)) {
+      // The decoy outlives one turn: rebuild it when a narrowing tower leaves the cached mesh too wide, just as the
+      // mover above is rebuilt, so a 200 px decoy scaled down to 30 px never distorts rounded bevels and UVs.
+      const decoyWidth = Math.max(4, m.decoy.width);
+      const ratio = this.decoy ? decoyWidth / this.decoy.userData.baseW : 0;
+      if (!this.decoy || this.decoy.userData.color !== (m.decoy.color || color) || ratio > GEOMETRY_REBUILD_MAX || ratio < GEOMETRY_REBUILD_MIN) {
         if (this.decoy) this.body.remove(this.decoy);
         const dm = this.kit.material(m.decoy.color || color);
-        this.decoy = new THREE.Mesh(this.kit.geometry(Math.max(4, m.decoy.width), this.depth), dm);
-        this.decoy.userData = { color: m.decoy.color || color, baseW: this.decoy.geometry.parameters.width }; this.decoy.castShadow = true; this.body.add(this.decoy);
+        this.decoy = new THREE.Mesh(this.kit.geometry(decoyWidth, this.depth), dm);
+        const quant = this.decoy.geometry.parameters ? this.decoy.geometry.parameters.width : decoyWidth;
+        this.decoy.userData = { color: m.decoy.color || color, baseW: quant }; this.decoy.castShadow = true; this.body.add(this.decoy);
       }
       this.decoy.visible = alpha > 0.01;
       this.decoy.scale.x = m.decoy.width / this.decoy.userData.baseW;
@@ -294,7 +303,8 @@ export class Tower {
       pos: [boardX((piece.left + piece.right) / 2), levelY(level), 0], half: [width / 2, BLOCK_T / 2, this.depth / 2],
       vel: [side * (70 + r() * 150), -10 + r() * 70, (r() - 0.2) * 150], angVel: [(r() - 0.5) * 5, (r() - 0.5) * 3, -side * (2 + r() * 5)], restitution: 0.3, friction: 0.5, data: { mesh, width, piece }
     });
-    if (piece.kind === 'crumble') { body.vel[1] += 60; body.angVel[0] *= 2; }
+    // Crumble shards pop higher and tumble twice as fast. The shared Landing marks them `kind: 'crumb'`.
+    if (piece.kind === 'crumb') { body.vel[1] += 60; body.angVel[0] *= 2; }
     this.world.add(body);
     this.debrisGroup.add(mesh);
     this.trimBodies();

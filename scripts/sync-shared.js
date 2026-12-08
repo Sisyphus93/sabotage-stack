@@ -45,6 +45,9 @@ function sync(root = path.join(__dirname, '..')) {
     html = parts.head + fs.readFileSync(path.join(root, source), 'utf8') + parts.tail;
   }
   fs.writeFileSync(htmlPath, html);
+  // Rewriting the page changes its inline bytes, so refresh the committed CSP hashes in the same command. Otherwise
+  // `npm run sync` alone would break every HTML response until someone remembered to run `npm run build`.
+  require('./build-csp').build(root);
 }
 
 if (require.main === module) {

@@ -248,6 +248,9 @@ layout and the camera's framing do not move); the HEIGHT and speed chips stay, a
 | `index.js` | boot: finds the host, injects the toggle, runs the frame loop, handles fallbacks |
 | `stage.js` | the scene director: picks a mode (hero / lobby / play / arena / results / celebrate), camera, popups |
 | `engine.js`, `governor.js`, `shaders.js` | renderer, post chain (bloom, tilt-shift, grade, dither, spotlight veil), adaptive quality |
+| `composer-dispose.js` | frees an `EffectComposer` and every pass it owns (the bloom pass alone owns eleven render targets) |
+| `frame-pace.js` | pure idle-scene pacing: a settled menu scene draws at ~30 fps and wakes on input |
+| `util.js` | pure math/animation helpers shared by every 3D module (damp, easing, seeded PRNG) |
 | `worlds.js`, `world-common.js`, `audience.js`, `palette.js` | the three worlds, sky, plinth, crowd, per-theme colours |
 | `tower.js`, `blocks.js`, `physics.js` | the 3D tower, block geometry/materials, a small rigid-body solver for tumbling pieces |
 | `effects3d.js`, `particles.js`, `popups.js` | sabotage rigs, sparks/confetti/pulse rings, 3D text popups and the ruler |
