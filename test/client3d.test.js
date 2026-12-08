@@ -310,6 +310,102 @@ describe('post-processing teardown', () => {
   });
 });
 
+describe('Stage teardown releases every owned resource (#7)', () => {
+  function makeFakeStage(Stage) {
+    const log = []; const removed = [];
+    const scene = { remove(...items) { removed.push(...items); } };
+    const tower = name => ({ root: { name: `${name}.root` }, dispose() { log.push(name); } });
+    const subsystem = (name, release = 'dispose') => ({ group: { name: `${name}.group` }, [release]() { log.push(name); } });
+    const label = name => ({
+      mesh: {
+        name: `${name}.mesh`,
+        material: { dispose() { log.push(`${name}.material`); } },
+        geometry: { dispose() { log.push(`${name}.geometry`); } }
+      },
+      texture: { dispose() { log.push(`${name}.texture`); } }
+    });
+    const playTower = tower('tower.play'), arenaTower = tower('tower.arena');
+    const stage = {
+      scene, disposed: false, pendingTheme: 'sunset',
+      offTier() { log.push('off.tier'); }, offRestored() { log.push('off.restored'); },
+      interaction: { dispose() { log.push('interaction'); } },
+      releaseMenu() { log.push('menu'); },
+      caption: { el: { remove() { log.push('caption'); } } },
+      cursorLight: { dispose() { log.push('cursorLight'); } },
+      towerList: [playTower], arena: [playTower, arenaTower], towers: { play: playTower, arena: arenaTower },
+      sinking: new Map([['level', {}]]),
+      mirror: { mesh: { name: 'mirror.mesh' }, dispose() { log.push('mirror'); } },
+      world: { root: { name: 'world.root' }, dispose() { log.push('world'); } },
+      popups: { group: { name: 'popups.group' }, clear() { log.push('popups.clear'); } },
+      ruler: subsystem('ruler'), bricks: subsystem('bricks', 'destroy'), voxel: { dispose() { log.push('voxel'); } },
+      candidates: subsystem('candidates'), totems: subsystem('totems'), crown: { userData: { dispose() { log.push('crown'); } } },
+      titleProps: subsystem('titleProps'), title: subsystem('title'), arsenal: subsystem('arsenal'),
+      badge: {
+        icon: { userData: { dispose() { log.push('badge.icon'); } } },
+        ring: { geometry: { dispose() { log.push('badge.ring.geometry'); } }, material: { dispose() { log.push('badge.ring.material'); } } },
+        disc: { geometry: { dispose() { log.push('badge.disc.geometry'); } }, material: { dispose() { log.push('badge.disc.material'); } } }
+      },
+      labels: [label('label.0'), label('label.1')],
+      kit: { dispose() { log.push('kit'); } },
+      fx: {
+        sparks: { dispose() { log.push('sparks'); } }, glints: { dispose() { log.push('glints'); } },
+        confetti: { dispose() { log.push('confetti'); } }, pulses: { dispose() { log.push('pulses'); } }
+      },
+      engine: { dispose() { log.push('engine'); } }
+    };
+    // Borrow only the methods dispose() reaches for; do not pretend the fixture is a whole Stage.
+    stage.releaseTheme = Stage.prototype.releaseTheme;
+    stage.removeBadge = Stage.prototype.removeBadge;
+    stage.allTowers = Stage.prototype.allTowers;
+    return { stage, log, removed };
+  }
+
+  async function disposeFake() {
+    const { Stage } = await load('stage.js');
+    const fake = makeFakeStage(Stage);
+    Stage.prototype.dispose.call(fake.stage);
+    return { ...fake, Stage };
+  }
+
+  test('dispose() calls every owner\'s release exactly once and is idempotent', async () => {
+    const { stage, log, removed, Stage } = await disposeFake();
+    const owned = [
+      'off.tier', 'off.restored', 'interaction', 'menu', 'caption', 'cursorLight',
+      'tower.play', 'tower.arena',
+      'mirror', 'world', 'popups.clear', 'ruler', 'bricks', 'voxel', 'candidates', 'totems', 'crown',
+      'titleProps', 'title', 'arsenal', 'badge.icon', 'badge.ring.geometry', 'badge.ring.material',
+      'badge.disc.geometry', 'badge.disc.material',
+      'label.0.texture', 'label.0.material', 'label.0.geometry', 'label.1.texture', 'label.1.material', 'label.1.geometry',
+      'kit', 'sparks', 'glints', 'confetti', 'pulses', 'engine'
+    ];
+    assert.deepEqual([...log].sort(), [...owned].sort(), 'every owner is released, and the shared tower only once');
+    for (const item of ['mirror.mesh', 'world.root', 'popups.group', 'ruler.group', 'bricks.group', 'candidates.group', 'totems.group', 'titleProps.group', 'title.group', 'arsenal.group', 'label.0.mesh', 'label.1.mesh', 'tower.play.root', 'tower.arena.root']) {
+      assert.ok(removed.some(object => object.name === item), `${item} is removed from the scene`);
+    }
+    assert.equal(stage.disposed, true);
+    assert.equal(stage.pendingTheme, null);
+    assert.deepEqual([stage.mirror, stage.world, stage.popups, stage.ruler, stage.bricks, stage.voxel, stage.candidates, stage.totems, stage.crown, stage.titleProps, stage.title, stage.arsenal, stage.badge, stage.kit], Array(14).fill(null));
+    assert.deepEqual(stage.towerList, []); assert.deepEqual(stage.arena, []); assert.deepEqual(stage.towers, {});
+    assert.equal(stage.sinking.size, 0);
+    assert.equal(stage.caption, null); assert.equal(stage.offTier, null); assert.equal(stage.offRestored, null);
+
+    const before = log.length;
+    Stage.prototype.dispose.call(stage);
+    assert.equal(log.length, before, 'a second dispose is a no-op');
+  });
+
+  test('dispose() frees the module-level text cache', async () => {
+    const text = await load('text3d.js');
+    text.installFace('paper', JSON.parse(fs.readFileSync(path.join(ROOT, 'client3d', 'assets', 'typeface-paper.json'), 'utf8')));
+    text.disposeTextCaches();
+    const { geometry } = text.textGeometry('paper', 'SABOTAGE', { size: 40, depth: 8 });
+    let disposals = 0; const real = geometry.dispose.bind(geometry);
+    geometry.dispose = () => { disposals += 1; real(); };
+    await disposeFake();
+    assert.equal(disposals, 1, 'the cached word geometry is released with the Stage');
+  });
+});
+
 describe('home view: turning the scene (orbit) and the hover field', () => {
   const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
   const make = async (options = {}) => { const { OrbitController } = await load('orbit.js'); return new OrbitController(options); };
