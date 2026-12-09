@@ -43,7 +43,6 @@ for (const mode of ['competitive', 'teamwork']) {
 
         // Spotlight on whoever is on stage; checked immediately so a Teamwork turn rotation cannot interfere.
         const targetId = mode === 'teamwork' ? engine.game.team.currentPlayerId : r.room.players[0].id;
-        const targetName = r.room.players.find(p => p.id === targetId).name; const targetPage = r.players[targetName === 'Ann' ? 0 : 1];
         engine.addEffect('spotlight', targetId, Date.now()); engine.changed('game.state'); await sleep(250);
         assert.ok(engine.game.activeEffects.some(e => e.id === 'spotlight'), 'effect should still be live');
         for (let i = 0; i < 8; i += 1) { await sleep(700); for (const page of r.players) pressSpace(page.window); }

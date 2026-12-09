@@ -333,7 +333,7 @@ describe('the pixel UI in the real page: the cursor trail (pixel-ui.js)', () => 
   });
 
   test('the overlay lives in what is on screen: the page, an open modal dialog (top layer), or the fullscreen element', async () => {
-    const { page, pixel, move, root } = await setup();
+    const { page, pixel, move } = await setup();
     try {
       const doc = page.document; move(100, 100); assert.equal(pixel.canvas.parentNode, doc.body);
       const dialog = doc.getElementById('how-dialog'); dialog.setAttribute('open', ''); move(140, 100); assert.equal(pixel.canvas.parentNode, dialog, 'inside the modal, or it would be hidden behind it');
@@ -462,7 +462,7 @@ describe('the pixel UI in the real page: rows, the wordmark and the hooks into t
   });
 
   test('it ignores a second hover while it runs, only starts on a real entry, and moving about inside the wordmark does not restart it', async () => {
-    const { page, sched, brand, word, over, doc } = await setup();
+    const { page, sched, brand, word, over } = await setup();
     try {
       over(word); over(word); over(brand); assert.equal(brand.querySelectorAll('svg.brand-pixels').length, 1); assert.equal(sched.n, 1, 'one interval');
       sched.tick(); over(word, { relatedTarget: brand }); assert.equal(sched.n, 1, 'moving within is not entering');
@@ -473,7 +473,7 @@ describe('the pixel UI in the real page: rows, the wordmark and the hooks into t
   });
 
   test('it plays only on menu screens, only with a mouse, never under Reduced Motion (read live), and not where the word is hidden', async () => {
-    const { page, root, brand, word, over, sched, doc } = await setup();
+    const { page, root, brand, word, over, sched } = await setup();
     try {
       page.window.SabotageStackHost = { view: () => ({ screen: 'game', game: { phase: 'playing' } }) }; over(word); assert.equal(svgOf(brand), null, 'a live round');
       page.window.SabotageStackHost = { view: () => ({ screen: 'game', game: { soloPaused: true } }) }; over(word, {}, 'touch'); assert.equal(svgOf(brand), null, 'a finger');
@@ -486,7 +486,7 @@ describe('the pixel UI in the real page: rows, the wordmark and the hooks into t
   });
 
   test('the picture is made again when the theme changes (and keeps the text shadow of the pixel themes)', async () => {
-    const { page, root, brand, word, over, sched, paint, draws, doc } = await setup();
+    const { page, root, brand, word, over, sched, paint, draws } = await setup();
     try {
       over(word); const first = svgOf(brand).querySelectorAll('rect').length; sched.tick(); sched.tick(); sched.tick(); const drawn = draws();
       over(word); sched.tick(); sched.tick(); sched.tick(); assert.equal(draws(), drawn, 'same theme, same word: the picture is reused');
@@ -496,7 +496,7 @@ describe('the pixel UI in the real page: rows, the wordmark and the hooks into t
   });
 
   test('the vote row under the pointer, or under the keyboard, is told to the stage (a round is live then: the wave is the one effect that is not for menus)', async () => {
-    const { page, doc, told, over } = await setup(); const move = (target, init = {}, type = 'mouse') => fire(page, target, 'pointermove', { clientX: 10, clientY: 10, ...init }, type);
+    const { page, doc, told } = await setup(); const move = (target, init = {}, type = 'mouse') => fire(page, target, 'pointermove', { clientX: 10, clientY: 10, ...init }, type);
     try {
       const options = [...doc.querySelectorAll('.vote-option')]; options.forEach(o => { o.disabled = false; });
       page.window.SabotageStackHost = { view: () => ({ screen: 'game', game: { phase: 'playing' } }) };
@@ -676,7 +676,7 @@ describe('the brick title scatters under the pointer, in whole-brick steps (titl
     const { Matrix4, Vector3 } = await import('three'); const title = await make(); run(title, 0.3); const { point } = await aimAt(title); const pointer = await frameAt(point);
     run(title, 0.5, { pointer, letterPoint: pointer });
     const moved = title.bricks.filter(b => b.kind === 0 && b.state === HOME && (b.sx || b.sy)); assert.ok(moved.length > 3, `${moved.length} bricks both scattered and carried by their letter`);
-    const m = new Matrix4(); const home = new Vector3(); const expected = new Vector3(); const cell = title.layout.cell;
+    const m = new Matrix4(); const home = new Vector3(); const cell = title.layout.cell;
     let posed = 0;
     for (const b of title.bricks) {
       if (b.kind !== 0 || b.state !== HOME) continue;
@@ -719,7 +719,7 @@ describe('the brick title scatters under the pointer, in whole-brick steps (titl
     let writes = 0; const setMatrixAt = title.mesh.setMatrixAt.bind(title.mesh); title.mesh.setMatrixAt = (...a) => { writes += 1; return setMatrixAt(...a); };
     // what actually goes to the GPU, in bricks: the breathing sends one letter's bricks; only the idle sway (the tiers, which carry the wall) sends all of it
     let sent = 0; const addRange = title.mesh.instanceMatrix.addUpdateRange.bind(title.mesh.instanceMatrix); title.mesh.instanceMatrix.addUpdateRange = (start, count) => { sent += count / 16; return addRange(start, count); };
-    const wall = title.bricks.filter(b => b.kind === 0).length; const widest = Math.max(...title.letters.map(l => l.bricks.length));
+    const wall = title.bricks.filter(b => b.kind === 0).length;
     let most = 0; const per = []; const sentPer = [];
     run(title, 4, {}, () => { const w = writes; const s0 = sent; run(title, 1 / 60); per.push(writes - w); sentPer.push(sent - s0); most = Math.max(most, sent - s0); });
     let composed = 0; run(title, 2, {}, () => { composed += title.composed; }); // (bricks the frame even looked at)
@@ -773,7 +773,7 @@ describe('the palette wave on the vote candidates (candidates.js)', () => {
   const setup = async () => {
     const THREE = await import('three'); const { VoteCandidates } = await load('candidates.js'); const { PALETTES, BALLOT_COLORS } = await load('palette.js'); const restore = stubDocument();
     const sculpture = id => { const bricks = waveBricks(); const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial(), bricks.length); const c = new THREE.Color(); bricks.forEach((b, i) => mesh.setColorAt(i, c.set(b.color))); const holder = new THREE.Group(); holder.add(mesh); holder.userData = { voxel: true, id, mesh, bricks, dispose() {} }; return holder; };
-    const toy = id => { const g = new THREE.Group(); g.userData = { dispose() {} }; return g; };
+    const toy = _id => { const g = new THREE.Group(); g.userData = { dispose() {} }; return g; };
     const cands = new VoteCandidates('paper', PALETTES.paper, BALLOT_COLORS.paper, { makeIcon: sculpture, nameOf: id => id });
     const read = (mesh, i) => { const c = new THREE.Color(); mesh.getColorAt(i, c); return `#${c.getHexString().toUpperCase()}`; };
     let t = 10; const step = (dt, extra = {}) => { t += dt; cands.update(dt, t, { options: ['turbo', 'drunk', 'slowmo'], fractions: [1, 1, 1], y: 200, reduced: false, ...extra }); };
@@ -884,7 +884,7 @@ describe('the pixel-grid CSS in the page', () => {
   test('every wipe and every flood reads: the label and the text on each accent reach AA (4.5:1) in every theme, from the page\'s own tokens', async () => {
     const { contrastRatio, AA } = await load('pixel-contrast.js'); let pairs = 0;
     for (const name of THEMES) {
-      const own = { ...mine.paper, ...(name === 'paper' ? {} : mine[name]) }; const all = { ...theme[name], ...own }; const color = key => resolve(name, `var(--${key})`.replace('var(--', 'var(--')); void all;
+      const own = { ...mine.paper, ...(name === 'paper' ? {} : mine[name]) }; const all = { ...theme[name], ...own }; void all;
       const val = key => resolve(name, own[key] !== undefined ? own[key] : `var(--${key})`);
       for (const [bg, fg] of [['wipe-a', 'wipe-a-fg'], ['wipe-b', 'wipe-b-fg']]) { const ratio = contrastRatio(val(bg), val(fg)); assert.ok(ratio >= AA, `${name}: ${bg} ${val(bg)} with ${fg} ${val(fg)} is ${ratio.toFixed(2)}:1`); pairs += 1; }
       for (const [accent, fg] of [['amber', 'fg-amber'], ['teal', 'fg-teal'], ['dusty-blue', 'fg-blue'], ['vermilion', 'fg-red']]) { const ratio = contrastRatio(resolve(name, theme[name][accent]), val(fg)); assert.ok(ratio >= AA, `${name}: a row flooded ${accent} ${theme[name][accent]} with text ${val(fg)} is ${ratio.toFixed(2)}:1`); pairs += 1; }

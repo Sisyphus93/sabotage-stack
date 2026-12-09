@@ -3,7 +3,7 @@
 // longer brick). Dark strokes stand a little proud of the fills, so the drawing's lines read as raised outlines. The colours are
 // mapped to the theme exactly as the game maps its block colours. rasterize() needs a browser; everything else is pure.
 import * as THREE from 'three';
-import { BLOCK_COLOR_MAPS, themedBlockColor, PALETTES } from './palette.js';
+import { themedBlockColor, PALETTES } from './palette.js';
 import { makeBrickMaterial } from './title-stack.js';
 
 export const GRID = 32; // the artwork's own viewBox is 32 x 32: one block per unit

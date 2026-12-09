@@ -69,6 +69,7 @@ function withinBudget(sizes, budget = BUNDLE_BUDGET) {
 
 // 'fresh' = built from the current sources AND minified. A --dev bundle is never committable (it is several MB with an inline source map).
 function status() {
+  if (!require('./build-html').check()) return 'stale';
   if (!require('./fonts').check()) return 'stale';
   if (!require('./typefaces').check()) return 'stale';
   if (!require('./build-csp').check()) return 'stale';
@@ -81,6 +82,7 @@ function check() { return status() === 'fresh'; }
 
 async function build({ dev = false } = {}) {
   const esbuild = require('esbuild');
+  require('./build-html').build();
   require('./fonts').build();
   require('./typefaces').build();
   const hash = sourceHash();

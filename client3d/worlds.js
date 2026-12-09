@@ -6,9 +6,7 @@ import * as THREE from 'three';
 import { createSky, createEnvironment, createPlinth, createGround, createMotes, cloudShape, hillGeometry, colorOf } from './world-common.js';
 import { Crowd } from './audience.js';
 import { backdropYaw } from './orbit.js';
-import { rng, TAU, lerp, mod, clamp, smoothstep, fbm1 } from './util.js';
-
-const mix3 = (a, b, t) => a.clone().lerp(b, t);
+import { rng, TAU, mod, clamp, smoothstep } from './util.js';
 
 function makeLights(palette, theme) {
   const group = new THREE.Group();
@@ -27,7 +25,7 @@ function makeLights(palette, theme) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-function paperDecor(root, palette, ctx) {
+function paperDecor(root, palette) {
   const random = rng(3);
   const decor = new THREE.Group(); decor.name = 'decor'; root.add(decor);
   const disposables = [];
@@ -76,7 +74,7 @@ function paperDecor(root, palette, ctx) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-function sunsetDecor(root, palette) {
+function sunsetDecor(root) {
   const decor = new THREE.Group(); root.add(decor);
   const disposables = [];
   const ridges = [];
@@ -108,7 +106,7 @@ function sunsetDecor(root, palette) {
   disposables.push(pyramidGeo, edgeGeo);
   return {
     group: decor,
-    update({ time, focusY, altitude, dim }) {
+    update({ time, focusY }) {
       ridges.forEach((m, i) => { m.position.y = -52 - focusY * (0.22 + i * 0.12); });
       for (const s of shapes) { const u = s.userData; s.position.set(u.x, focusY * 0.55 + mod(u.y - focusY * 0.4, 3000) - 800 + Math.sin(time * u.sp + u.ph) * 24, u.z); s.rotation.set(time * u.sp * 0.7, time * u.sp, 0); s.scale.setScalar(u.s); }
     },
@@ -178,7 +176,7 @@ function primetimeDecor(root, palette) {
   disposables.push(bulbGeo, bulbMat);
   return {
     group: decor,
-    update({ time, focusY, altitude, tick = 0 }) {
+    update({ time, focusY, tick = 0 }) {
       burst.material.uniforms.uTime.value = time + tick; burst.position.y = 520 + focusY * 0.82; burst.rotation.z = time * 0.02;
       wall.material.uniforms.uTime.value = time; wall.position.y = 600 + focusY * 0.9; wall.material.uniforms.uShift.value = focusY;
       truss.position.set(0, focusY + 760, -300);
@@ -207,12 +205,12 @@ export function createWorld(theme, engine, { crowdDensity = 1 } = {}) {
   const plinth = createPlinth(theme, palette); plinth.name = 'plinth'; root.add(plinth);
   const ground = createGround(theme, palette); ground.name = 'ground'; root.add(ground);
   const motes = createMotes({ count: theme === 'paper' ? 220 : 160, color: theme === 'paper' ? '#FFE7B8' : theme === 'sunset' ? '#FF9BE8' : '#BBD0FF', size: theme === 'paper' ? 5 : 4.2, opacity: theme === 'paper' ? 0.8 : 0.9 }); motes.name = 'motes'; root.add(motes);
-  const decor = theme === 'paper' ? paperDecor(root, palette) : theme === 'sunset' ? sunsetDecor(root, palette) : primetimeDecor(root, palette);
+  const decor = theme === 'paper' ? paperDecor(root, palette) : theme === 'sunset' ? sunsetDecor(root) : primetimeDecor(root, palette);
   const crowd = new Crowd(theme, palette, { max: 520, density: crowdDensity }); crowd.group.name = 'crowd'; root.add(crowd.group);
 
   const fog = new THREE.FogExp2(colorOf(palette.fog), palette.fogDensity);
   const tmpA = new THREE.Color(); const tmpB = new THREE.Color();
-  const baseExposure = {}; let lastDim = 1; let viewYaw = 0;
+  let viewYaw = 0;
   const baseKey = lights.key.intensity; const baseHemi = lights.hemi.intensity; const baseRim = lights.rim.intensity; const baseFront = lights.front.intensity;
 
   return {
@@ -238,7 +236,6 @@ export function createWorld(theme, engine, { crowdDensity = 1 } = {}) {
       motes.material.uniforms.uTime.value = time; motes.material.uniforms.uCenter.value.set(0, focusY, 0); motes.material.uniforms.uScale.value = engine.height * 0.9;
       decor.update({ time, dt, focusY, altitude, dim, tick });
       crowd.setCenterY(focusY); crowd.update(dt, time);
-      lastDim = dim;
     },
     setCrowdDensity(d) { crowd.setDensity(d); },
     // Orbit view. The stage (plinth, floor, tower, headline, icons) stays where it is while the camera circles it, and the set

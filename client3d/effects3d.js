@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { BLOCK_H, BLOCK_T, BLOCK_D, BOARD_W } from './blocks.js';
 import { colorOf } from './world-common.js';
-import { TAU, clamp, smoothstep, hexToRgb01 } from './util.js';
+import { TAU, clamp, hexToRgb01 } from './util.js';
 
 const levelY = level => level * BLOCK_H + BLOCK_H / 2;
 const boardX = x => x - BOARD_W / 2;
@@ -123,7 +123,7 @@ const BUILDERS = {
     const ribbon = new Ribbon(28, 3, dashMaterial(p.rose, { dash: 6, speed: 0.8, opacity: 0.9 })); group.add(ribbon.mesh);
     return {
       group,
-      update({ mover, time, moving, reduced }) {
+      update({ mover, time, reduced }) {
         group.visible = Boolean(mover && mover.visible); if (!group.visible) return;
         const w = mover.userData.drawnWidth; const x0 = mover.position.x; const y0 = mover.position.y + BLOCK_T / 2 + 9;
         ribbon.mesh.material.uniforms.uTime.value = time;
@@ -164,7 +164,7 @@ const BUILDERS = {
     horse.rotation.x = Math.PI; group.add(horse); horse.scale.setScalar(1.1);
     return {
       group,
-      update({ mover, below, moving, time, reduced }) {
+      update({ mover, below, time, reduced }) {
         group.visible = Boolean(mover && mover.visible && below); if (!group.visible) return;
         const mx = mover.position.x; const my = mover.position.y; const tx = boardX((below.left + below.right) / 2); const ty = levelY(below.level) + BLOCK_T / 2 + 2;
         arcs.forEach((a, i) => {
@@ -180,7 +180,7 @@ const BUILDERS = {
 
   portal(rig) {
     const group = new THREE.Group(); const p = rig.palette;
-    const gateMat = side => new THREE.ShaderMaterial({
+    const gateMat = () => new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
       uniforms: { uTime: { value: 0 }, uA: { value: glow(p.teal, 1.7) }, uB: { value: glow(p.amber, 1.7) }, uDir: { value: 1 } },
       vertexShader: dashVertex,
@@ -194,12 +194,12 @@ const BUILDERS = {
           gl_FragColor = vec4(c, (0.18 + swirl * 0.4) * (0.35 + core * 0.65) * fade);
         }`
     });
-    const gates = [-1, 1].map(side => { const m = new THREE.Mesh(new THREE.PlaneGeometry(26, 1), gateMat(side)); group.add(m); return m; });
+    const gates = [-1, 1].map(() => { const m = new THREE.Mesh(new THREE.PlaneGeometry(26, 1), gateMat()); group.add(m); return m; });
     const rings = []; const ringGeo = new THREE.TorusGeometry(1, 0.1, 6, 26);
     for (let i = 0; i < 12; i += 1) { const m = new THREE.Mesh(ringGeo, additive(p.amber, 0.75)); m.scale.set(4, 11, 4); m.rotation.y = Math.PI / 2; group.add(m); rings.push(m); }
     return {
       group,
-      update({ moving, mover, effect, time, state }) {
+      update({ moving, effect, time, state }) {
         const level = moving ? moving.level : (state.blocks.length || 1); const cy = levelY(level); const height = 380;
         const dir = Number(effect.windDirection) < 0 ? -1 : 1;
         gates.forEach((g, i) => { g.scale.y = height; g.position.set((i ? 1 : -1) * (BOARD_W / 2 - 4), cy + 40, 0); g.material.uniforms.uTime.value = time; g.material.uniforms.uDir.value = dir * (i ? -1 : 1); });
@@ -217,7 +217,7 @@ const BUILDERS = {
     const wheels = [0, 1].map(() => { const w = new THREE.Mesh(wheelGeo, wheelMat); w.castShadow = true; group.add(w); return w; });
     return {
       group,
-      update({ mover, time, below, moving, reduced }) {
+      update({ mover, time, moving }) {
         group.visible = Boolean(mover && mover.visible); if (!group.visible) return;
         const baseY = levelY(moving.level) - BLOCK_T / 2 - 9;
         rail.mesh.material.uniforms.uTime.value = time;
@@ -233,7 +233,7 @@ const BUILDERS = {
     const group = new THREE.Group();
     return {
       group,
-      update({ effect, tower, time, reduced }) {
+      update({ reduced }) {
         if (reduced || Math.random() > 0.12) return;
         const x = (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 120);
         rig.emit(v(x, 2, FRONT), { vel: [(Math.random() - 0.5) * 40, 28 + Math.random() * 30, 20], color: [0.8, 0.74, 0.6], size: 14, life: 1.1, drag: 1.4, growth: 14, alpha: 0.35 });
@@ -280,7 +280,7 @@ const BUILDERS = {
     const pool = new THREE.Mesh(new THREE.RingGeometry(0.0, 1, 48), additive(p.amber, 0.28)); pool.rotation.x = -Math.PI / 2; group.add(pool);
     return {
       group,
-      update({ below, effect, time, reduced }) {
+      update({ below, effect, reduced }) {
         if (!below) { group.visible = false; return; }
         const side = Number(effect.spotlightSide) < 0 ? -1 : 1;
         const bx = boardX(side < 0 ? below.left + 7 : below.right - 7); const by = levelY(below.level);
@@ -320,7 +320,7 @@ const BUILDERS = {
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, BLOCK_T), material); group.add(plane);
     return {
       group,
-      update({ below, time, reduced }) {
+      update({ below, reduced }) {
         if (!below) { group.visible = false; return; }
         const w = below.right - below.left; plane.scale.x = w; plane.position.set(boardX((below.left + below.right) / 2), levelY(below.level), FRONT);
         if (!reduced && Math.random() < 0.28) rig.emit(v(plane.position.x + (Math.random() - 0.5) * w * 0.7, plane.position.y - 4, FRONT), { vel: [(Math.random() - 0.5) * 18, -10, 18], color: [0.62, 0.55, 0.45], size: 3.2, life: 1.1, drag: 0.4, gravity: -200, alpha: 0.9 });

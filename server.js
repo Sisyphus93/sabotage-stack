@@ -23,7 +23,6 @@ function delay(ms) {
   });
 }
 const PROJECT_ROOT = __dirname;
-const HTML_PATH = path.join(PROJECT_ROOT, 'sabotage-stack.html');
 // The exact-match static allowlist: the 3D bundle plus the content-versioned font and typeface files named by the build
 // manifests. Exact-match routing (no directory serving) keeps path traversal impossible.
 const BUNDLE = Object.freeze({ file: ['public', 'stack3d.js'], type: 'text/javascript; charset=utf-8', cache: 'no-cache' });

@@ -2,7 +2,7 @@
 // camera however high the tower climbs. During a vote they raise colour-coded cards in proportion to the live tally.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { rng, damp, mod, clamp, smoothstep, TAU, hexToRgb01 } from './util.js';
+import { rng, damp, mod, clamp, smoothstep, TAU } from './util.js';
 import { BALLOT_COLORS } from './palette.js';
 
 // Where the googly eyes sit on each figure's head (figure space, facing +Z): sideways, height, forward, and the eyeball radius.

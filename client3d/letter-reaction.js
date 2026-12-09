@@ -32,10 +32,6 @@ export const LETTER_REACTION = Object.freeze({
 // scatter skips the letter (title-stack.js scatterTick).
 export const LITTLE = 0.15;
 
-
-const TAU = Math.PI * 2;
-const wrap = a => { const q = a / TAU; return (q - Math.floor(q)) * TAU; }; // 0..2π
-
 // What one letter's reaction needs this frame, for all the letters at once. Nothing at all under Reduced Motion or with no pointer: every
 // target is 0, so the springs simply settle and sleep.
 // letters: anything with cx, seed, tier, rippleBase and rippleIndex. frame: the pointer's { point, right, up } or null. centers(i) -> where

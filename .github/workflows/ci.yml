@@ -37,6 +37,8 @@ jobs:
 
       - run: npm ci
 
+      - run: npm run lint
+
       # test/run.js spawns `node --test --test-concurrency=1` over every test/*.test.js file.
       # build-client --check and make-typeface --check already run inside test/client3d.test.js.
       - run: npm test

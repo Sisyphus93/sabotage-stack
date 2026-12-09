@@ -93,7 +93,7 @@ describe('Teamwork name plaques share their resources', () => {
 
   test('a theme change and tower disposal release the cache too', async () => {
     const { BlockKit } = await load('blocks.js');
-    const { kit, tower } = await makeTower('paper');
+    const { tower } = await makeTower('paper');
     tower.sync(teamworkState(['Ann']), 0.016, 1);
     let setKitDisposals = 0;
     for (const entry of tower.plaques.values()) {

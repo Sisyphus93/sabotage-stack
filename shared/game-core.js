@@ -439,7 +439,7 @@
     }
     return next;
   }
-  function pickOptions(pool, random = Math.random, previousWinner = null, reducedMotion = false) {
+  function pickOptions(pool, random = Math.random, previousWinner = null, _reducedMotion = false) {
     const values = Array.from(new Set(Array.isArray(pool) ? pool : []))
       .filter(value => value !== previousWinner);
     const size = Math.min(3, values.length);

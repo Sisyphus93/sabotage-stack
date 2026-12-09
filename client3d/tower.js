@@ -2,9 +2,9 @@
 // and never decides gameplay: positions come straight from the game (board px -> world units, board x 0..360 is centred on 0).
 import * as THREE from 'three';
 import { BLOCK_H, BLOCK_T, BLOCK_D, BOARD_W, EDGE_OPACITY } from './blocks.js';
-import { PhysicsWorld, makeBody, stageFloor, quatFromEuler } from './physics.js';
+import { PhysicsWorld, makeBody, stageFloor } from './physics.js';
 import { EffectRig } from './effects3d.js';
-import { clamp, damp, rng, sign, hexToRgb01 } from './util.js';
+import { rng } from './util.js';
 
 export const levelY = level => level * BLOCK_H + BLOCK_H / 2;
 export const boardX = x => x - BOARD_W / 2;
@@ -18,7 +18,7 @@ export const MOVER_MIN_ALPHA = 0.01;
 const CENTRE_TICK_H = 7; // board units, as tall as the 2D tick was
 
 export class Tower {
-  constructor(kit, fx, { scale = 1, depth = BLOCK_D, name = '', color = '#2F8478', interactive = false } = {}) {
+  constructor(kit, fx, { scale = 1, depth = BLOCK_D, name = '', color = '#2F8478' } = {}) {
     this.kit = kit; this.fx = fx; this.depth = depth; this.name = name; this.color = color;
     this.root = new THREE.Group(); this.root.scale.setScalar(scale);
     this.body = new THREE.Group(); this.debrisGroup = new THREE.Group();
@@ -180,7 +180,7 @@ export class Tower {
     this.prevMover = state.moving ? { ...state.moving } : null;
   }
 
-  onLand(block, mesh, state) {
+  onLand(block, mesh) {
     this.root.updateWorldMatrix(true, false);
     const world = new THREE.Vector3(mesh.position.x, mesh.position.y - BLOCK_T / 2, this.depth / 2 - 4);
     this.root.localToWorld(world);
@@ -247,7 +247,6 @@ export class Tower {
       if (!clone) { clone = new THREE.Mesh(mover.geometry, mat); clone.castShadow = true; this.body.add(clone); this.portalClones[k] = clone; }
       clone.geometry = mover.geometry; clone.material = mat;
       const off = k === 0 ? BOARD_W : -BOARD_W;
-      const left = m.left + (k === 0 ? 0 : 0);
       const need = wrapped && ((k === 0 && m.left < 0) || (k === 1 && m.left + m.width > BOARD_W));
       clone.visible = Boolean(need);
       clone.scale.copy(mover.scale); clone.position.set(mover.position.x + off, mover.position.y, 0);
@@ -346,7 +345,7 @@ export class Tower {
     this.trimBodies();
   }
 
-  stepDebris(dt, time) {
+  stepDebris(dt) {
     if (!this.world.bodies.length) return;
     this.world.step(Math.min(dt, 1 / 30));
     for (const body of this.world.bodies) {
@@ -362,7 +361,7 @@ export class Tower {
     }
   }
 
-  applyBodyTransform(state, time) {
+  applyBodyTransform(state) {
     const effect = state.effect; const helpers = state.helpers;
     let tx = 0; let ty = 0; let rot = 0;
     if (effect && helpers) {

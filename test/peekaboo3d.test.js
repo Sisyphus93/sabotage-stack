@@ -8,7 +8,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(ROOT, 'sabotage-stack.html'), 'utf8');
 const towerSource = fs.readFileSync(path.join(ROOT, 'client3d', 'tower.js'), 'utf8');
 const effectsSource = fs.readFileSync(path.join(ROOT, 'client3d', 'effects3d.js'), 'utf8');
 const Core = require('../shared/game-core.js');
