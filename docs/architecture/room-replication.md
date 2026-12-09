@@ -182,8 +182,8 @@ silently introduced in this change.
 outcomes, JSON round trips over deterministic room traces, rejected-patch
 isolation, packet isolation, missing-baseline fallback, exact recovery baselines,
 and receiver baseline adoption/copy-on-write isolation under position ticks.
-Existing and extended real WebSocket tests cover recovery and request suppression;
-`test/client.test.js` covers the rate-limited and unanswered fallback path.
+Existing and extended real WebSocket tests cover recovery and request suppression
+on the authoritative path.
 
 `test/publication.test.js` exercises recording sockets through RoomManager in
 both modes, including admission, reconnect, history resets, completion/rematch,

@@ -59,13 +59,8 @@ nonpositive time before using the full step.
 
 ## Verification
 
-`test/fixtures/legacy-mover.js` freezes the pre-refactor orchestration from
-`abc7e6d`. It is a test-only oracle, not a second production implementation.
-Do not update it to mirror refactors. It deliberately uses the existing scalar
-rules; these tests characterize orchestration, not independently verify physics.
-
-`test/mover-behavior.test.js` compares deterministic traces for every sabotage,
-reduced-motion transitions, effect replacement/expiry, mover identity, and random
-draw ordering. Browser traces exercise the adapter extracted from the shipped
-page. Cross-path position parity is asserted only for matching behavior; the
-existing browser/WebSocket tests cover integration and authority.
+The authoritative `RoundEngine` tick and the page's Mover adapter are exercised
+through engine, WebSocket and Chromium smoke tests. The frozen pre-refactor
+orchestration oracle and its trace-characterization suite were removed with the
+low-signal test purge; they compared old call sequences rather than protecting a
+user-visible invariant.

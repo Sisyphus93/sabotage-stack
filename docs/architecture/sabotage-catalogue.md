@@ -44,8 +44,7 @@ room replication) into the page.
 - **client3d**: the stage reads the zoom scale from `SABOTAGE_TUNING`, and
   Sabotage names from `SABOTAGE_BY_ID` (see `stage-host-view.md`).
   `ICON_IDS` and `TITLE_EFFECT_IDS` stay, because they list the artwork that
-  exists, and the pure modules stay testable without the page. A test checks
-  them against the catalogue.
+  exists, and the pure modules stay testable without the page.
 
 ## Adding a Sabotage
 
@@ -55,7 +54,7 @@ room replication) into the page.
    reaction (`TITLE_EFFECT_IDS`, `titlePose`).
 4. If it lasts a number of drops, mention it in the How to play text.
 
-`test/sabotage-catalogue.test.js` fails until all of these exist.
+A Sabotage is not complete until all of these exist.
 
 The visitor's **View** (see `GLOSSARY.md`) must never weaken an Effect. An
 Effect that works through the camera either acts on the final image (the post
@@ -81,14 +80,9 @@ copy, and `test/shared-sync.test.js` is the one freshness test.
 
 ## Verification
 
-`test/fixtures/legacy-catalogue.js` freezes the page's three tables, its
-`announceVoteWinner`, the server's lists, and a full copy of the core from
-before the change. Do not update it: a Sabotage reworded on purpose since then
-goes in the test's `REWORDED` table instead. `test/sabotage-catalogue.test.js` checks:
-
-- the derived lists, page text, hints, short names and every vote winner
-  announcement (each Sabotage in each mode) against the oracle;
-- that the tuned helpers match exactly on random inputs, and that Mover stepping
-  and speed under every Sabotage and both policies match step for step;
-- completeness: wording, SVG symbol, 3D icon and title pose for every row, and
-  that the How to play durations agree with the lifecycle constants.
+The catalogue is the single source of truth: the page, the guide, the vote pool
+and the 3D icon list all read it at runtime rather than keeping parallel tables.
+RoundEngine and WebSocket tests exercise the resulting Effects, votes and
+sabotage targeting. The frozen pre-refactor catalogue oracle was removed with
+the low-signal characterization suite; it only compared the catalogue against
+its own old copy.

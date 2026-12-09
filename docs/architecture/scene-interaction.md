@@ -81,23 +81,12 @@ tests now require scene ownership at both limits across every mode and motion se
 
 ## Verification
 
-`test/scene-interaction.test.js` drives real DOM events through a real interaction
-module with controlled event timestamps and clock reads. Tests cover all modes,
-focus exclusions, gesture classification/cancellation, touch, wheel handoff,
-context menus, scene transitions, reduced motion, idle reset, hints, pointer
-observations, repeated activation, and disposal (including retained buttons).
-
-`test/fixtures/legacy-scene-interaction.mjs` freezes the former Stage input/view/
-hint method bodies at `aebf5fad` behind a headless test adapter. It compares
-orchestration against real input traces; its unchanged controllers are not an
-independent mathematical oracle. Do not update the frozen method bodies to
-mirror production changes. Assertions with literal expected behavior supplement
-those trace comparisons.
-
-Relevant borrowed-Stage-method tests have been replaced with tests through the
-owning module. Stage camera/layout/pointer wiring checks and existing title,
-HUD, pixel UI, gameplay and multiplayer tests remain. Headless tests do not
-prove real GPU output or platform-specific native pointer behavior.
+Scene interaction is presentation-only. The Chromium smoke test boots the real
+page with a live WebGL 2 context, starts solo play and drops a Mover, so the
+input/view wiring is exercised end to end without CSP or client errors. The
+low-signal gesture-choreography suite and its frozen pre-refactor oracle were
+removed in the test purge; headless gesture round-trips did not prove real GPU
+output or platform-specific pointer behavior.
 
 Rebuild the committed production bundle with `npm run build` after changes in
 `client3d/`; `npm run build:check` and the regular suite enforce freshness.

@@ -1,6 +1,6 @@
 // How the brick title answers each of the sixteen sabotages. Pure functions (no three.js, no DOM): given the sabotage, the time
 // since it landed and how long it lasts, they return a "pose": where each tier of the title stands, which letters misbehave,
-// what the camera and the post chain do. The stage applies the pose; tests check that every sabotage has one.
+// what the camera and the post chain do. The stage applies the pose; every sabotage has one.
 import { clamp, smoothstep } from './util.js';
 
 export const TITLE_EFFECT_IDS = Object.freeze(['turbo', 'drunk', 'slowmo', 'magnet', 'portal', 'rollercoaster', 'earthquake', 'pisa', 'spotlight', 'peekaboo', 'zoom', 'double', 'accordion', 'crumble', 'superglue', 'calipers']);

@@ -1,4 +1,4 @@
-// Small math/animation helpers shared by every 3D module. No THREE import: this file is also unit-tested in plain Node.
+// Small math/animation helpers shared by every 3D module. No THREE import: this file also works in plain Node.
 
 export const TAU = Math.PI * 2;
 export const clamp = (v, lo = 0, hi = 1) => (v < lo ? lo : v > hi ? hi : v);

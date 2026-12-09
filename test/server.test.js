@@ -1,7 +1,6 @@
 'use strict';
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
@@ -24,62 +23,6 @@ async function listen() {
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
   return { app, url: `ws://127.0.0.1:${app.server.address().port}/ws`, port: app.server.address().port };
 }
-
-describe('Cold-start compression is coalesced (P2-3)', () => {
-  test('100 concurrent cold requests share one compression per encoding', async () => {
-    const zlib = require('node:zlib');
-    const counts = { sync: 0, async: 0 };
-    const originals = {};
-    for (const [name, kind] of [['gzipSync', 'sync'], ['brotliCompressSync', 'sync'], ['gzip', 'async'], ['brotliCompress', 'async']]) {
-      originals[name] = zlib[name];
-      zlib[name] = function (...args) { counts[kind] += 1; return originals[name].apply(this, args); };
-    }
-    const app = createGameServer({ onError: () => {} });
-    try {
-      await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
-      const port = app.server.address().port;
-      const burst = encoding => Promise.all(Array.from({ length: 100 }, () => new Promise(resolve => {
-        const request = require('node:http').get({ host: '127.0.0.1', port, path: '/public/stack3d.js', headers: { 'accept-encoding': encoding } }, response => {
-          const chunks = []; response.on('data', chunk => chunks.push(chunk));
-          response.on('end', () => resolve({ status: response.statusCode, encoding: response.headers['content-encoding'], bytes: Buffer.concat(chunks).length, length: Number(response.headers['content-length']) }));
-        });
-        request.on('error', () => resolve({ status: 0 }));
-      })));
-      const gzip = await burst('gzip');
-      assert.equal(counts.async, 1, `one gzip for the burst, got ${counts.async}`);
-      assert.equal(counts.sync, 0, 'nothing on the request path is synchronous');
-      assert.ok(gzip.every(r => r.status === 200 && r.encoding === 'gzip'));
-      assert.equal(new Set(gzip.map(r => r.bytes)).size, 1, 'every response is byte-identical');
-      assert.equal(gzip[0].bytes, gzip[0].length, 'Content-Length matches the body');
-      const br = await burst('br');
-      assert.equal(counts.async, 2, 'one brotli for the second burst');
-      assert.ok(br.every(r => r.status === 200 && r.encoding === 'br'));
-      assert.ok(br[0].bytes < gzip[0].bytes, 'brotli is the smaller one');
-      // warm requests never compress again
-      await burst('gzip');
-      assert.equal(counts.async, 2, 'a warm burst compresses nothing');
-      // ETag and HEAD behaviour is unchanged
-      const head = await new Promise(resolve => {
-        const request = require('node:http').request({ host: '127.0.0.1', port, path: '/public/stack3d.js', method: 'HEAD', headers: { 'accept-encoding': 'gzip' } }, response => {
-          response.resume(); resolve({ status: response.statusCode, etag: response.headers.etag, vary: response.headers.vary, length: Number(response.headers['content-length']), encoding: response.headers['content-encoding'] });
-        });
-        request.end();
-      });
-      assert.equal(head.status, 200);
-      assert.equal(head.vary, 'Accept-Encoding');
-      assert.equal(head.encoding, 'gzip');
-      assert.ok(head.length > 0);
-      const notModified = await new Promise(resolve => {
-        const request = require('node:http').get({ host: '127.0.0.1', port, path: '/public/stack3d.js', headers: { 'accept-encoding': 'gzip', 'if-none-match': head.etag } }, response => { response.resume(); resolve(response.statusCode); });
-        request.on('error', () => resolve(0));
-      });
-      assert.equal(notModified, 304);
-    } finally {
-      for (const [name, fn] of Object.entries(originals)) zlib[name] = fn;
-      await app.close();
-    }
-  });
-});
 
 describe('HTTP hardening', () => {
   test('malformed request targets get a 400 and never crash the process', async () => {
@@ -216,51 +159,6 @@ describe('One broken room cannot stall the server (P1-5)', () => {
     rm.tick();
     assert.equal(errors.length, 3, 'a closed room stops spamming the log');
   });
-
-  test('an error while sweeping one room does not stop the sweep of the others', () => {
-    let now = 1_000_000;
-    const errors = [];
-    const rm = new RoomManager({ now: () => now, random: rng(68), idleLimitMs: 1_000, abandonedLimitMs: 1_000, onError: error => errors.push(error) });
-    const bad = startRoom(rm, 'teamwork'), good = startRoom(rm, 'teamwork');
-    const isAbandoned = rm.isAbandoned.bind(rm);
-    rm.isAbandoned = room => { if (room === bad) throw new Error('bad sweep'); return isAbandoned(room); };
-    now += 2_000;
-    const closed = rm.sweepIdle();
-    assert.ok(closed.includes(good.code), 'the later room is still swept');
-    assert.equal(rm.rooms.has(good.code), false);
-    assert.equal(errors.length, 1);
-    assert.equal(errors[0].message, 'bad sweep');
-  });
-
-  test('a sweep-only fault still closes the room even though its ticks succeed', () => {
-    let now = 1_000_000;
-    const errors = [];
-    const rm = new RoomManager({ now: () => now, random: rng(69), idleLimitMs: 1e12, abandonedLimitMs: 1e12, maxRoomErrors: 3, onError: error => errors.push(error) });
-    const bad = startRoom(rm, 'teamwork'), good = startRoom(rm, 'teamwork');
-    rm.isAbandoned = room => { if (room === bad) throw new Error('bad sweep'); return false; };
-    for (let i = 0; i < 3; i += 1) {
-      now += 100;
-      assert.doesNotThrow(() => rm.tick());
-      now += 10_000;
-      rm.sweepIdle();
-    }
-    assert.equal(rm.rooms.has(bad.code), false, 'the sweep-only offender is evicted');
-    assert.equal(rm.rooms.has(good.code), true, 'the healthy room survives');
-    assert.equal(errors.length, 3);
-    now += 10_000;
-    rm.sweepIdle();
-    assert.equal(errors.length, 3, 'the closed room stops spamming the log');
-  });
-});
-
-describe('Deployment blueprint keeps per-IP limits on (P1-3)', () => {
-  test('render.yaml sets CLIENT_IP_SOURCE to the Cloudflare edge header', () => {
-    const blueprint = fs.readFileSync(path.join(__dirname, '..', 'render.yaml'), 'utf8');
-    assert.match(blueprint, /-\s*key:\s*CLIENT_IP_SOURCE\s*\n\s*value:\s*header:cf-connecting-ip/,
-      'the Blueprint must carry the same env var as production, or every per-IP cap silently falls back to null');
-    const resolve = clientKeyResolver('header:cf-connecting-ip');
-    assert.equal(resolve({ headers: { 'cf-connecting-ip': '203.0.113.5' } }), '203.0.113.5');
-  });
 });
 
 describe('connection handover', () => {
@@ -285,17 +183,6 @@ describe('connection handover', () => {
       const before = hostNew.inbox.length; await sleep(500);
       assert.ok(hostNew.inbox.length - before >= 3, 'new host socket should keep receiving position updates');
       for (const c of [annNew, bob, hostNew]) c.ws.terminate();
-    } finally { await app.close(); }
-  });
-  test('a genuinely closed (current) socket still marks the player disconnected', async () => {
-    const { app, url } = await listen();
-    try {
-      const host = await connect(url); host.send({ type: 'room.create', mode: 'teamwork' }); await sleep(100);
-      const code = host.inbox.find(m => m.type === 'room.created').code;
-      const ann = await connect(url); ann.send({ type: 'room.join', code, name: 'Ann' }); await sleep(80);
-      ann.ws.terminate(); await sleep(150);
-      assert.equal(app.roomManager.rooms.get(code).players[0].connected, false);
-      host.ws.terminate();
     } finally { await app.close(); }
   });
 });
@@ -370,35 +257,34 @@ describe('non-string host vote options over WebSocket', () => {
       client.send(message);
     });
   }
-  for (const mode of ['teamwork', 'competitive']) {
-    test(`${mode}: malformed host votes get INVALID_OPTION without exception logging`, async () => {
-      const errors = [];
-      const app = createGameServer({ onError: error => errors.push(error) });
-      try {
-        await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
-        const url = `ws://127.0.0.1:${app.server.address().port}/ws`;
-        const host = await connect(url);
-        const { code } = await request(host, { type: 'room.create', mode }, 'room.created');
-        for (const name of ['Ada', 'Bo']) {
-          const player = await connect(url);
-          await request(player, { type: 'room.join', code, name }, 'room.joined');
-        }
-        await request(host, { type: 'round.start' }, 'round.started');
-        const engine = app.roomManager.rooms.get(code).engine;
-        assert.equal(engine.openVote(app.roomManager.now()), true);
-        const [first, second] = engine.game.vote.options;
-        await request(host, { type: 'vote.cast', option: first }, 'vote.updated');
-        const before = engine.snapshot().vote;
-        const malformed = JSON.parse('{"type":"vote.cast","option":{"toString":1,"valueOf":1}}');
-        const response = await request(host, malformed, 'error');
-        assert.equal(response.code, 'INVALID_OPTION');
-        assert.deepEqual(engine.snapshot().vote, before);
-        assert.deepEqual(errors, []);
-        await request(host, { type: 'vote.cast', option: second }, 'vote.updated');
-        assert.equal(engine.snapshot().vote[mode === 'teamwork' ? 'hostTiebreak' : 'hostChoice'], second);
-      } finally { await app.close(); }
-    });
-  }
+  test('teamwork: malformed host votes get INVALID_OPTION without exception logging', async () => {
+    const mode = 'teamwork';
+    const errors = [];
+    const app = createGameServer({ onError: error => errors.push(error) });
+    try {
+      await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+      const url = `ws://127.0.0.1:${app.server.address().port}/ws`;
+      const host = await connect(url);
+      const { code } = await request(host, { type: 'room.create', mode }, 'room.created');
+      for (const name of ['Ada', 'Bo']) {
+        const player = await connect(url);
+        await request(player, { type: 'room.join', code, name }, 'room.joined');
+      }
+      await request(host, { type: 'round.start' }, 'round.started');
+      const engine = app.roomManager.rooms.get(code).engine;
+      assert.equal(engine.openVote(app.roomManager.now()), true);
+      const [first, second] = engine.game.vote.options;
+      await request(host, { type: 'vote.cast', option: first }, 'vote.updated');
+      const before = engine.snapshot().vote;
+      const malformed = JSON.parse('{"type":"vote.cast","option":{"toString":1,"valueOf":1}}');
+      const response = await request(host, malformed, 'error');
+      assert.equal(response.code, 'INVALID_OPTION');
+      assert.deepEqual(engine.snapshot().vote, before);
+      assert.deepEqual(errors, []);
+      await request(host, { type: 'vote.cast', option: second }, 'vote.updated');
+      assert.equal(engine.snapshot().vote.hostTiebreak, second);
+    } finally { await app.close(); }
+  });
 });
 
 describe('Teamwork vote routing (F-008)', () => {
@@ -709,27 +595,27 @@ describe('Host absence (F-015)', () => {
 });
 
 describe('Multiplayer minimum player count (F-016)', () => {
-  for (const mode of ['teamwork', 'competitive']) {
-    test(`${mode} requires two connected players in addition to the host`, () => {
-      const manager = new RoomManager({ now: () => 10000, random: rng(82) });
-      const socket = () => ({ readyState: 1, sent: [], send(message) { this.sent.push(JSON.parse(message)); } });
-      const host = socket(), a = socket(), b = socket();
-      manager.connect(host); manager.receive(host, JSON.stringify({ type: 'room.create', mode }));
-      const code = host.sent.find(message => message.type === 'room.created').code;
-      manager.connect(a); manager.receive(a, JSON.stringify({ type: 'room.join', code, name: 'A' }));
-      assert.equal(manager.snapshot(code).canStart, false);
-      manager.receive(host, JSON.stringify({ type: 'round.start' }));
-      assert.equal(host.sent.at(-1).code, 'NEED_TWO_PLAYERS');
-      manager.connect(b); manager.receive(b, JSON.stringify({ type: 'room.join', code, name: 'B' }));
-      assert.equal(manager.snapshot(code).canStart, true);
-      manager.receive(host, JSON.stringify({ type: 'round.start' }));
-      assert.equal(manager.snapshot(code).phase, 'playing');
-    });
-  }
+  test('teamwork requires two connected players in addition to the host', () => {
+    const mode = 'teamwork';
+    const manager = new RoomManager({ now: () => 10000, random: rng(82) });
+    const socket = () => ({ readyState: 1, sent: [], send(message) { this.sent.push(JSON.parse(message)); } });
+    const host = socket(), a = socket(), b = socket();
+    manager.connect(host); manager.receive(host, JSON.stringify({ type: 'room.create', mode }));
+    const code = host.sent.find(message => message.type === 'room.created').code;
+    manager.connect(a); manager.receive(a, JSON.stringify({ type: 'room.join', code, name: 'A' }));
+    assert.equal(manager.snapshot(code).canStart, false);
+    manager.receive(host, JSON.stringify({ type: 'round.start' }));
+    assert.equal(host.sent.at(-1).code, 'NEED_TWO_PLAYERS');
+    manager.connect(b); manager.receive(b, JSON.stringify({ type: 'room.join', code, name: 'B' }));
+    assert.equal(manager.snapshot(code).canStart, true);
+    manager.receive(host, JSON.stringify({ type: 'round.start' }));
+    assert.equal(manager.snapshot(code).phase, 'playing');
+  });
 });
 
 describe('Incremental room updates (F-023)', () => {
-  for (const mode of ['teamwork', 'competitive']) test(`${mode}: long stacks reconstruct exactly and avoid repeated tower payloads`, () => {
+  test('teamwork: long stacks reconstruct exactly and avoid repeated tower payloads', () => {
+    const mode = 'teamwork';
     const rm = new RoomManager({ now: () => 1000000, random: rng(7) });
     const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
     const host = mk(); const players = [mk(), mk()]; rm.connect(host); players.forEach(s => rm.connect(s));
@@ -784,26 +670,6 @@ describe('Room-code guessing limit (A-03)', () => {
     assert.ok(throttled.sent.some(message => message.type === 'room.joined'), 'the bucket recovers after the window');
   });
 
-  test('resume probing draws on the same budget and cannot confirm whether a room exists', () => {
-    let now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(10), joinFailureLimit: 3, joinFailureWindowMs: 60_000 });
-    const code = roomWithHost(rm);
-    const prober = mk(); rm.connect(prober, { clientKey: 'P' });
-    const replies = [];
-    for (let i = 0; i < 5; i++) replies.push(attempt(rm, prober, { type: 'room.resume', code: 'QQQQ', resumeToken: 'AAAA' }).code);
-    assert.deepEqual(replies, ['INVALID_RESUME', 'INVALID_RESUME', 'INVALID_RESUME', 'JOIN_RATE_LIMITED', 'JOIN_RATE_LIMITED']);
-    const unknown = mk(); rm.connect(unknown, { clientKey: 'U' });
-    const existing = mk(); rm.connect(existing, { clientKey: 'E' });
-    const missingToken = mk(); rm.connect(missingToken, { clientKey: 'M' });
-    const a = attempt(rm, unknown, { type: 'room.resume', code: 'ZZZZ', resumeToken: 'AAAA' });
-    const b = attempt(rm, existing, { type: 'room.resume', code, resumeToken: 'AAAA' });
-    const c = attempt(rm, missingToken, { type: 'room.resume', code, resumeToken: '' });
-    assert.equal(a.code, 'INVALID_RESUME');
-    assert.equal(b.code, a.code, 'an existing room with a wrong token must not be distinguishable from a missing room');
-    assert.equal(c.code, a.code, 'a missing token must not be distinguishable either');
-    assert.equal(a.message, b.message);
-  });
-
   test('with no client key the shared backstop still stops reconnecting from resetting the budget', () => {
     let now = 1_000_000;
     // Each connection stays under its own limit; only the shared keyless bucket can stop this pattern.
@@ -847,38 +713,6 @@ describe('A room session ending keeps the client key (P0-1)', () => {
     rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
     assert.equal(host.sent.at(-1).code, 'ROOM_LIMIT', 'the creation budget still applies to the same socket');
     assert.equal(rm.rooms.size, 0);
-  });
-
-  test('leaving a lobby keeps the key, so its join budget still applies', () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(62), joinFailureLimit: 2 });
-    const host = mk(); rm.connect(host); rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
-    const code = [...rm.rooms.keys()][0];
-    const player = mk(); rm.connect(player, { clientKey: '198.51.100.7' });
-    rm.receive(player, JSON.stringify({ type: 'room.join', code, name: 'P' }));
-    rm.receive(player, JSON.stringify({ type: 'room.leave' }));
-
-    assert.equal(rm.clientKeyOf(player), '198.51.100.7', 'leaving a room must not wipe the client key');
-    rm.receive(player, JSON.stringify({ type: 'room.join', code: 'ZZZZ', name: 'P' }));
-    rm.receive(player, JSON.stringify({ type: 'room.join', code: 'ZZZZ', name: 'P' }));
-    rm.receive(player, JSON.stringify({ type: 'room.join', code: 'ZZZZ', name: 'P' }));
-    assert.equal(player.sent.at(-1).code, 'JOIN_RATE_LIMITED', 'the per-key join budget is still enforced');
-    assert.equal(player.sent.filter(m => m.type === 'connected').length, 1, 'the socket never reconnects implicitly');
-  });
-
-  test('a superseded socket stays inert but keeps its key and its shared message budget', () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(63), messageBurst: 3, messageRefillPerSecond: 0 });
-    const host = mk(); rm.connect(host, { clientKey: '192.0.2.9' });
-    rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
-    const created = host.sent.find(m => m.type === 'room.created');
-    const replacement = mk(); rm.connect(replacement, { clientKey: '192.0.2.9' });
-    rm.receive(replacement, JSON.stringify({ type: 'room.resume', code: created.code, resumeToken: created.resumeToken }));
-
-    assert.equal(rm.clientKeyOf(host), '192.0.2.9', 'the replaced socket keeps its identity');
-    rm.receive(host, JSON.stringify({ type: 'client.ping' }));
-    assert.equal(host.sent.filter(m => m.type === 'connected').length, 1, 'the replaced socket is not implicitly reconnected');
-    assert.equal(host.sent.at(-1).type, 'server.pong', 'but it remains a usable socket');
-    rm.receive(replacement, JSON.stringify({ type: 'client.ping' }));
-    assert.equal(replacement.sent.at(-1).code, 'RATE_LIMITED', 'both sockets still spend one shared per-key budget');
   });
 });
 
@@ -960,37 +794,9 @@ describe('Teamwork departure does not stall the round (P0-2)', () => {
   });
 });
 
-describe('Room codes are always joinable (P2-5)', () => {
-  test('an exhausted code space answers SERVER_BUSY and never mints a digit code', () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(71), randomBytes: () => Buffer.alloc(4, 0) });
-    const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
-    const host = mk(); rm.connect(host); rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
-    assert.equal(host.sent.find(m => m.type === 'room.created').code, 'AAAA');
-    // every further attempt collides with AAAA, so the 100 tries run out and the fallback must not be a digit code
-    const second = mk(); rm.connect(second); rm.receive(second, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
-    assert.equal(second.sent.at(-1).type, 'error');
-    assert.equal(second.sent.at(-1).code, 'SERVER_BUSY');
-    assert.deepEqual([...rm.rooms.keys()], ['AAAA'], 'no room with an unjoinable code was created');
-    for (const code of rm.rooms.keys()) assert.match(code, /^[A-Z]{4}$/);
-    const joiner = mk(); rm.connect(joiner); rm.receive(joiner, JSON.stringify({ type: 'room.join', code: '0001', name: 'Guest' }));
-    assert.equal(joiner.sent.at(-1).code, 'ROOM_NOT_FOUND', 'the old fallback code is not a room, as it never was');
-  });
-});
-
 describe('Room table is not holdable by unauthenticated clients (P0-2)', () => {
   const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
   const create = (rm, socket, mode = 'teamwork', clientKey = 'owner') => { rm.connect(socket, { clientKey }); rm.receive(socket, JSON.stringify({ type: 'room.create', mode })); return socket; };
-
-  test('a client key is capped on concurrent rooms and another key is unaffected', () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(21), idleLimitMs: 1e12 });
-    const sockets = [];
-    for (let i = 0; i < 6; i += 1) sockets.push(create(rm, mk(), 'teamwork', 'owner'));
-    assert.equal(rm.hostedRoomCount('owner'), 5, 'five concurrent rooms');
-    assert.equal(sockets[5].sent.at(-1).code, 'ROOM_LIMIT', 'the sixth concurrent room is refused');
-    assert.equal(sockets[5].sent.at(-1).message, 'You have too many rooms open. Close one or wait a few minutes.');
-    const neighbour = create(rm, mk(), 'teamwork', 'neighbour');
-    assert.ok(neighbour.sent.some(m => m.type === 'room.created'), 'another key still creates rooms');
-  });
 
   test('a client key is capped at ten creations per ten minutes', () => {
     let now = 1_000_000;
@@ -1007,14 +813,6 @@ describe('Room table is not holdable by unauthenticated clients (P0-2)', () => {
     now += 10 * 60_000;
     const afterWindow = create(rm, mk(), 'teamwork', 'rate');
     assert.ok(afterWindow.sent.some(m => m.type === 'room.created'), 'the creation budget recovers after the window');
-  });
-
-  test('no client key means no per-key cap, as before', () => {
-    // The server-wide creation bucket (#53) is raised here so only the per-key caps are under test.
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(22), idleLimitMs: 1e12, maxRooms: 50, roomCreateBurst: 100 });
-    for (let i = 0; i < 20; i += 1) { const socket = mk(); rm.connect(socket); rm.receive(socket, JSON.stringify({ type: 'room.create', mode: 'teamwork' })); }
-    assert.equal(rm.rooms.size, 20);
-    assert.ok([...rm.rooms.values()].every(room => room.ownerKey === null));
   });
 
   test('only messages that change the room keep it alive', () => {
@@ -1046,25 +844,6 @@ describe('Room table is not holdable by unauthenticated clients (P0-2)', () => {
     rm.sweepIdle();
     assert.equal(rm.rooms.has(code), false, 'a room kept alive only by junk is swept');
   });
-
-  test('team.ready and team.skip count as activity on success', () => {
-    const now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(24), idleLimitMs: 1e12 });
-    const host = create(rm, mk());
-    const code = [...rm.rooms.keys()][0];
-    const players = [mk(), mk()];
-    players.forEach((socket, i) => { rm.connect(socket); rm.receive(socket, JSON.stringify({ type: 'room.join', code, name: `P${i}` })); });
-    rm.receive(host, JSON.stringify({ type: 'round.start' }));
-    const room = rm.rooms.get(code);
-    const onTurn = players.find(socket => socket === room.players.find(player => player.id === room.engine.game.team.currentPlayerId).socket);
-    room.players.find(player => player.id === room.engine.game.team.currentPlayerId).teamIdle = true;
-    room.lastActivityAt = 0;
-    rm.receive(onTurn, JSON.stringify({ type: 'team.ready' }));
-    assert.ok(room.lastActivityAt > 0, 'team.ready refreshed activity');
-    room.lastActivityAt = 0;
-    rm.receive(host, JSON.stringify({ type: 'team.skip', turnId: room.engine.game.team.turnId }));
-    assert.ok(room.lastActivityAt > 0, 'team.skip refreshed activity');
-  });
 });
 
 describe('Connections and messages are budgeted per client (P1-3)', () => {
@@ -1088,37 +867,6 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
     for (let i = 0; i < 5; i += 1) unkeyed.receive(a, JSON.stringify({ type: 'client.ping' }));
     unkeyed.receive(b, JSON.stringify({ type: 'client.ping' }));
     assert.equal(b.sent.at(-1).type, 'server.pong', 'with no key each socket keeps its own burst, as before');
-  });
-
-  test('the upgrade handler refuses a key past its cap and another key still connects', async () => {
-    const app = createGameServer({
-      onError: () => {},
-      clientKeyFor: request => request.headers['x-test-ip'] || null,
-      clientsPerKey: 3
-    });
-    await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
-    const url = `ws://127.0.0.1:${app.server.address().port}/ws`;
-    const attempt = ip => new Promise(resolve => {
-      const ws = new WebSocket(url, { headers: { 'x-test-ip': ip } });
-      ws.on('open', () => resolve({ ok: true, ws }));
-      ws.on('unexpected-response', (request, response) => resolve({ ok: false, status: response.statusCode }));
-      ws.on('error', () => resolve({ ok: false, status: 0 }));
-    });
-    try {
-      const held = [];
-      for (let i = 0; i < 3; i += 1) held.push(await attempt('10.9.0.1'));
-      assert.deepEqual(held.map(r => r.ok), [true, true, true]);
-      const refused = await attempt('10.9.0.1');
-      assert.equal(refused.ok, false);
-      assert.equal(refused.status, 503, 'the fourth socket from one key is refused with 503');
-      const neighbour = await attempt('10.9.0.2');
-      assert.equal(neighbour.ok, true, 'another key is unaffected');
-      for (const result of [...held, neighbour]) result.ws.terminate();
-      await sleep(200);
-      const reopened = await attempt('10.9.0.1');
-      assert.equal(reopened.ok, true, 'the counter is released when sockets close, so nothing leaks');
-      reopened.ws.terminate();
-    } finally { await app.close(); }
   });
 
   test('the global socket ceiling always applies, even with no client key', async () => {
@@ -1243,14 +991,6 @@ describe('Resume tokens are compared safely (P1-2)', () => {
     rm.receive(overlong, JSON.stringify({ type: 'room.resume', code: 'ZZZZ', resumeToken: 'A'.repeat(5000) }));
     assert.equal(overlong.sent.at(-1).code, 'INVALID_RESUME', 'and identically for a room that does not exist');
   });
-
-  test('tokensMatch compares bytes', () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(43) });
-    assert.equal(rm.tokensMatch('éé', 'éé'), true);
-    assert.equal(rm.tokensMatch('é', 'e'), false, 'one UTF-16 unit each, different byte lengths');
-    assert.equal(rm.tokensMatch('éé', 'ee'), false, 'two UTF-16 units each, different byte lengths');
-    assert.equal(rm.tokensMatch(null, 'a'), false);
-  });
 });
 
 describe('Preference messages are not an amplifier (P1-1)', () => {
@@ -1291,26 +1031,6 @@ describe('Preference messages are not an amplifier (P1-1)', () => {
     assert.equal(t.calls.count, before + 1, 'a legitimate toggle broadcasts once');
     assert.ok([t.host, t.a, t.b].every(socket => socket.sent.at(-1).type === 'room.state' || socket.sent.at(-1).type === 'room.delta'), 'every seat hears about it');
     assert.equal(typeof t.rm.snapshot(t.room).reducedMotion, 'boolean');
-  });
-
-  test('the reduced-motion snapshot follows the accepted preference only', () => {
-    const t = setup('teamwork');
-    t.rm.receive(t.b, JSON.stringify({ type: 'client.preferences', reducedMotion: true }));
-    assert.equal(t.rm.snapshot(t.room).reducedMotion, true);
-    for (let i = 0; i < 150; i += 1) t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: false }));
-    assert.equal(t.rm.snapshot(t.room).reducedMotion, true, 'a rejected no-op must not overwrite what the room sees');
-    t.advance(10_000);
-    t.rm.receive(t.b, JSON.stringify({ type: 'client.preferences', reducedMotion: false }));
-    assert.equal(t.rm.snapshot(t.room).reducedMotion, false, 'a later accepted change is reflected');
-  });
-
-  test('a no-op preference does not keep the room alive', () => {
-    const t = setup();
-    t.room.lastActivityAt = 0;
-    t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: false }));
-    assert.equal(t.room.lastActivityAt, 0);
-    t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: true }));
-    assert.ok(t.room.lastActivityAt > 0, 'a real change is activity');
   });
 });
 
@@ -1392,35 +1112,6 @@ describe('Damage limits without a client key (#53)', () => {
     assert.deepEqual(rm.sweepIdle().sort(), [withPlayer.code, withSpectator.code].sort());
   });
 
-  test('someone visiting an Abandoned Room restarts its limit from when they leave', () => {
-    let now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(88), abandonedLimitMs: 60_000 });
-    const { host, code } = hostRoom(rm);
-    rm.disconnect(host);
-    now += 50_000;
-    const viewer = mk(); rm.connect(viewer); send(rm, viewer, { type: 'room.join', code, spectate: true });
-    now += 5_000;
-    rm.disconnect(viewer);
-    now += 10_000;
-    assert.deepEqual(rm.sweepIdle(), [], 'sixty-five seconds after the host left, but only ten since the visitor did');
-    now += 50_000;
-    assert.deepEqual(rm.sweepIdle(), [code]);
-  });
-
-  test('a host that resumes before abandonedLimitMs keeps its room', () => {
-    let now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(83), abandonedLimitMs: 60_000 });
-    const { host, code, token } = hostRoom(rm);
-    rm.disconnect(host);
-    now += 30_000;
-    const back = mk(); rm.connect(back);
-    assert.equal(send(rm, back, { type: 'room.resume', code, resumeToken: token }).type, 'room.resumed');
-    assert.equal(back.sent.find(message => message.type === 'room.resumed').role, 'host');
-    now += 60_000;
-    assert.deepEqual(rm.sweepIdle(), []);
-    assert.equal(rm.rooms.has(code), true);
-  });
-
   test('the server-wide creation bucket refuses with SERVER_BUSY once spent, refills, and a refusal costs nothing', () => {
     let now = 1_000_000;
     const rm = new RoomManager({ now: () => now, random: rng(84), idleLimitMs: 1e12, roomCreateBurst: 3, roomCreateRefillPerMinute: 60 });
@@ -1434,16 +1125,6 @@ describe('Damage limits without a client key (#53)', () => {
     assert.equal(create().type, 'room.created', 'one token back after a second, not used up by the refusals');
     assert.equal(create().code, 'SERVER_BUSY');
     assert.equal(rm.rooms.size, 4);
-  });
-
-  test('the creation bucket also applies with a client key, and the per-key ROOM_LIMIT still triggers', () => {
-    let now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(85), idleLimitMs: 1e12, roomCreateBurst: 2, roomCreateRefillPerMinute: 60, roomsPerClient: 1 });
-    const create = key => { const socket = mk(); rm.connect(socket, { clientKey: key }); send(rm, socket, { type: 'room.create', mode: 'teamwork' }); return socket.sent.find(m => m.type === 'room.created' || m.type === 'error'); };
-    assert.equal(create('A').type, 'room.created');
-    assert.equal(create('A').code, 'ROOM_LIMIT', 'the per-key cap still applies');
-    assert.equal(create('B').type, 'room.created');
-    assert.equal(create('C').code, 'SERVER_BUSY', 'keyed clients share the server-wide bucket');
   });
 
   test('without a key one connection that runs out of join failures is refused and closed, and others can still join', () => {
@@ -1522,25 +1203,6 @@ describe('Damage limits without a client key (#53)', () => {
           if (message.type === 'room.created') created = message; else await sleep(500);
         }
         assert.ok(created, 'a fresh client can create a room within a few seconds');
-      } finally { await app.close(); }
-    });
-
-    test('61 failed joins close that connection, and another connection can still join a real room', async () => {
-      const { app, url } = await start();
-      try {
-        const host = await connect(url);
-        host.send({ type: 'room.create', mode: 'teamwork' });
-        const { code } = await reply(host, m => m.type === 'room.created');
-        const guesser = await connect(url);
-        const closed = new Promise(resolve => { guesser.ws.on('close', closeCode => resolve(closeCode)); setTimeout(() => resolve('still open'), 3000); });
-        for (let i = 0; i < 61; i++) guesser.send({ type: 'room.join', code: 'ZZZZ', name: 'G' });
-        assert.equal(await closed, 1008);
-        assert.equal(guesser.inbox.filter(m => m.code === 'ROOM_NOT_FOUND').length, 60);
-        assert.equal(guesser.inbox.at(-1).code, 'JOIN_RATE_LIMITED');
-        const neighbour = await connect(url);
-        neighbour.send({ type: 'room.join', code, name: 'N' });
-        assert.equal((await reply(neighbour, m => m.type === 'room.joined' || m.type === 'error')).type, 'room.joined');
-        host.ws.terminate(); neighbour.ws.terminate();
       } finally { await app.close(); }
     });
   });

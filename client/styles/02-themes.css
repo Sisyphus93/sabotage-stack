@@ -447,7 +447,7 @@ html:root .is-tilting { will-change: transform; transition: none; }
    new here is square-cornered. The parts that need script are client3d/pixel-ui.js (the cursor trail, the wordmark's jitter, the colour a
    hovered player row floods with); the rest is this CSS. Pointer-only rules sit in (hover: hover) and (pointer: fine), so a touch screen
    gets none of it. Reduced Motion needs nothing special: the page's own html[data-motion="reduced"] rule makes every transition instant,
-   and the one delay used below is cleared for it. The tokens are the page's own, per theme; test/pixel-ui.test.js checks every pair against AA. */
+   and the one delay used below is cleared for it. The tokens are the page's own, per theme; the pixel-contrast table keeps every pair at AA or better. */
 html:root { --wipe-a: var(--amber); --wipe-a-fg: #2A2520; --wipe-b: var(--amber); --wipe-b-fg: #2A2520; --fg-amber: #2A2520; --fg-teal: #000000; --fg-blue: #2A2520; --fg-red: #000000; }
 html:root[data-theme="sunset"] { --wipe-a: var(--teal); --wipe-a-fg: #170B33; --wipe-b: var(--amber); --wipe-b-fg: #170B33; --fg-amber: #170B33; --fg-teal: #170B33; --fg-blue: #000000; --fg-red: #170B33; }
 html:root[data-theme="primetime"] { --wipe-a: var(--teal); --wipe-a-fg: #0A1A55; --wipe-b: var(--amber); --wipe-b-fg: #1A1200; --fg-amber: #0A1A55; --fg-teal: #0A1A55; --fg-blue: #0A1A55; --fg-red: #0A1A55; }

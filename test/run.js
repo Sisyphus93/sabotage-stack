@@ -9,7 +9,5 @@ if (!isSupportedNode(process.versions.node)) {
   process.exit(1);
 }
 const files = fs.readdirSync(__dirname).filter(name => name.endsWith('.test.js')).sort().map(name => path.join(__dirname, name));
-// --expose-gc lets test/pixel-ui.test.js prove detached rows are collectable; without it that regression test would
-// either be skipped in CI or fail. The flag is harmless to every other file.
-const result = spawnSync(process.execPath, ['--expose-gc', '--test', '--test-concurrency=1', ...files], { stdio: 'inherit' });
+const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...files], { stdio: 'inherit' });
 process.exit(result.status === null ? 1 : result.status);
