@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { passAShader, passBShader } from './shaders.js';
-import { clamp, damp, hexToRgb01 } from './util.js';
+import { clamp, hexToRgb01 } from './util.js';
 import { paletteFor } from './palette.js';
 import { applyShaderGuards, guardBloomPass } from './shader-guards.js';
 
@@ -124,7 +124,7 @@ export class Engine {
     this.renderer.toneMapping = TONE_MAPPING[p.toneMapping] || THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = p.exposure;
     this.bloomPass.strength = p.bloom; this.bloomPass.threshold = p.bloomThreshold; this.bloomPass.radius = p.bloomRadius;
-    const a = this.passA.uniforms; const b = this.passB.uniforms;
+    const b = this.passB.uniforms;
     b.uVignette.value = p.vignette; b.uGrain.value = p.grain;
     b.uLevels.value = p.levels || 0;
     b.uSat.value = p.sat || 1; b.uContrast.value = p.contrast || 1;

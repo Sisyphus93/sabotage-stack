@@ -3,7 +3,6 @@
 // is on (title-effects.js decides how much; this only dresses it).
 import * as THREE from 'three';
 import { colorOf } from './world-common.js';
-import { TAU, clamp, smoothstep } from './util.js';
 
 const glow = (hex, k = 1.7) => colorOf(hex).multiplyScalar(k);
 const additive = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color: glow(color), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
@@ -22,7 +21,7 @@ export class TitleProps {
     this.theme = theme; this.palette = palette; this.group = new THREE.Group(); this.group.name = 'title-props'; this.disposables = [];
     const keep = o => { this.disposables.push(o); return o; };
     // ---- portal gates
-    this.gates = []; const gateMat = side => keep(new THREE.ShaderMaterial({
+    this.gates = []; const gateMat = () => keep(new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,
       uniforms: { uTime: { value: 0 }, uA: { value: glow(palette.teal, 1.7) }, uB: { value: glow(palette.amber, 1.7) }, uDir: { value: 1 }, uOpacity: { value: 0 } }, vertexShader: VERT,
       fragmentShader: /* glsl */`varying vec2 vUv; uniform vec3 uA, uB; uniform float uTime, uDir, uOpacity;
@@ -33,7 +32,7 @@ export class TitleProps {
     const planeGeo = keep(new THREE.PlaneGeometry(46, 1)); const ringGeo = keep(new THREE.TorusGeometry(1, 0.08, 6, 28));
     this.gateGroup = new THREE.Group(); this.gateGroup.visible = false; this.group.add(this.gateGroup);
     for (const side of [-1, 1]) {
-      const mesh = new THREE.Mesh(planeGeo, gateMat(side)); mesh.userData.side = side; this.gateGroup.add(mesh); this.gates.push(mesh);
+      const mesh = new THREE.Mesh(planeGeo, gateMat()); mesh.userData.side = side; this.gateGroup.add(mesh); this.gates.push(mesh);
     }
     this.rings = []; const ringMat = keep(additive(palette.amber, 0.8));
     for (let i = 0; i < 14; i += 1) { const m = new THREE.Mesh(ringGeo, ringMat); m.rotation.y = Math.PI / 2; this.gateGroup.add(m); this.rings.push(m); }
@@ -61,7 +60,7 @@ export class TitleProps {
   }
 
   // pose: titlePose(); view: { time, layout, gateX, top (the height of the upper word's middle), reduced }
-  update(pose, { time = 0, layout, gateX = 560, topMid = 250, reduced = false, floorY = 0 } = {}) {
+  update(pose, { time = 0, layout, gateX = 560, topMid = 250, reduced = false } = {}) {
     const id = pose ? pose.id : '';
     const showGates = id === 'portal' && pose.gates > 0.01; this.gateGroup.visible = showGates;
     if (showGates) {

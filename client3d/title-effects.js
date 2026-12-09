@@ -7,7 +7,6 @@ export const TITLE_EFFECT_IDS = Object.freeze(['turbo', 'drunk', 'slowmo', 'magn
 // the five the game itself leaves out of reduced-motion rooms; the title keeps their caption and look but not their movement
 export const TITLE_MOTION_HEAVY = Object.freeze(['accordion', 'pisa', 'rollercoaster', 'peekaboo', 'earthquake']);
 
-const TAU = Math.PI * 2;
 const easeOut = k => 1 - (1 - k) * (1 - k);
 const easeIn = k => k * k;
 
@@ -37,7 +36,7 @@ export function titlePose(id, t, dur = 4.6, { reduced = false, dir = 1 } = {}) {
     case 'drunk': {
       p.top.rz = e * (Math.sin(t * 2.1) * 0.06 + Math.sin(t * 3.7) * 0.03); p.top.x = e * Math.sin(t * 1.6) * 26;
       p.bottom.rz = e * Math.sin(t * 1.9 + 1) * 0.026; p.bottom.x = -e * Math.sin(t * 1.6) * 8;
-      p.letter = (i, n) => ({ y: e * Math.abs(Math.sin(t * 2.6 + i * 1.4)) * 4, rz: e * Math.sin(t * 3.1 + i * 1.3) * 0.09, vis: 1 });
+      p.letter = i => ({ y: e * Math.abs(Math.sin(t * 2.6 + i * 1.4)) * 4, rz: e * Math.sin(t * 3.1 + i * 1.3) * 0.09, vis: 1 });
       p.post.wobble = 0.8 * env;
       break;
     }
@@ -65,7 +64,7 @@ export function titlePose(id, t, dur = 4.6, { reduced = false, dir = 1 } = {}) {
       break;
     }
     case 'rollercoaster': {
-      p.letter = (i, n) => ({ y: e * (Math.sin(t * 3.2 - i * 0.55) * 22 + 6), rz: e * Math.cos(t * 3.2 - i * 0.55) * 0.1, vis: 1 });
+      p.letter = i => ({ y: e * (Math.sin(t * 3.2 - i * 0.55) * 22 + 6), rz: e * Math.cos(t * 3.2 - i * 0.55) * 0.1, vis: 1 });
       p.top.y = e * Math.sin(t * 3.2 + 1.2) * 6; p.rail = env;
       break;
     }
@@ -87,7 +86,7 @@ export function titlePose(id, t, dur = 4.6, { reduced = false, dir = 1 } = {}) {
       break;
     }
     case 'peekaboo': {
-      p.letter = (i, n) => ({ y: 0, rz: 0, vis: env > 0.02 && ((t * 1.5 + i * 0.37) % 1) < 0.66 ? 1 : 0 });
+      p.letter = i => ({ y: 0, rz: 0, vis: env > 0.02 && ((t * 1.5 + i * 0.37) % 1) < 0.66 ? 1 : 0 });
       break;
     }
     case 'zoom': {

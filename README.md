@@ -25,7 +25,9 @@ npm start
 ## How it fits together
 
 ```
-sabotage-stack.html   the single-file client: DOM, page state, solo play, and inlined shared modules
+sabotage-stack.html   generated single-file client assembled from client/ and shared/
+        │
+        ├─ client/                authored page source: template.html, styles/*.css, js/*.js
         │
         ├─ server.js              HTTP + WebSocket entry: exact-match static allowlist, CSP, /healthz, shutdown
         │    └─ server/           room/round adapters and the content-security policy
@@ -38,10 +40,12 @@ sabotage-stack.html   the single-file client: DOM, page state, solo play, and in
 ```
 
 - `server.js` is the only entry point. It never serves a directory: static assets must be on its exact allowlist.
-- `shared/` modules are copied into `sabotage-stack.html` between markers by `npm run sync`, so the offline page and the
-  server resolve Landings and deltas with identical code. Edit `shared/`, not the inlined copy.
+- `client/` holds the authored HTML template, stylesheets, and modular client scripts. `npm run build` assembles `client/`
+  and `shared/` into `sabotage-stack.html` for zero-build offline and production play.
+- `shared/` modules are copied into `sabotage-stack.html` between markers by `npm run sync` / `npm run build`, so the
+  offline page and the server resolve Landings and deltas with identical code. Edit `shared/`, not the inlined copy.
 - `client3d/` is presentation only. It reads the page through `window.SabotageStackHost.view()` and never owns rules.
-- `public/stack3d.js`, `public/csp-hashes.json`, `public/fonts/`, `public/typefaces/` and
+- `sabotage-stack.html`, `public/stack3d.js`, `public/csp-hashes.json`, `public/fonts/`, `public/typefaces/` and
   `client3d/assets/typeface-*.json` are generated and committed. Never hand-edit them.
 
 More detail: [`client3d/README.md`](client3d/README.md), [`docs/architecture/`](docs/architecture/), and
@@ -61,10 +65,11 @@ that header as an identity source.
 
 ```sh
 npm test              # Node/jsdom suite, including generated-artifact freshness and CSP checks
+npm run lint          # ESLint across server, shared, client3d, tests, and assembled client/js/
 npm run test:browser  # Playwright Chromium smoke tests (needs `npx playwright install chromium`)
 
 npm run sync          # copy shared/*.js into sabotage-stack.html and refresh CSP hashes
-npm run build         # sync + fonts, typeface assets, minified 3D bundle, CSP hashes
+npm run build         # sync + assemble sabotage-stack.html from client/, fonts, typefaces, 3D bundle, CSP hashes
 npm run build:dev     # readable bundle with an inline source map: debugging only, never commit it
 npm run build:check   # fail on stale, dev or over-budget generated artifacts (also run by npm test)
 npm run typeface      # regenerate client3d/assets/typeface-*.json after editing fonts used by 3D lettering
@@ -73,9 +78,10 @@ npm run benchmark:publication  # time the room-publication path
 
 Build order:
 
-1. Edited `shared/`? `npm run build` syncs the copies first (or run `npm run sync` for just the copies and CSP).
-2. Edited `client3d/`? `npm run build` rebuilds the bundle and its fonts/typefaces.
-3. Edited the fonts used by the 3D title? `npm run typeface`, then `npm run build`.
-4. Before committing, `npm run build:check` must pass (it is also enforced by `npm test`).
+1. Edited `client/`? `npm run build` reassembles `sabotage-stack.html`, fonts, and CSP hashes.
+2. Edited `shared/`? `npm run build` syncs the copies first (or run `npm run sync` for just the copies and CSP).
+3. Edited `client3d/`? `npm run build` rebuilds the bundle and its fonts/typefaces.
+4. Edited the fonts used by the 3D title? `npm run typeface`, then `npm run build`.
+5. Before committing, `npm run lint` and `npm run build:check` must pass (`build:check` is also enforced by `npm test`).
 
 Tests and browser coverage are described in [`docs/testing.md`](docs/testing.md).

@@ -41,7 +41,7 @@ function pageRig() {
     function effectById(id) { return id ? SABOTAGE_BY_ID.get(id) || null : null; }
     function announceGame(text) { spoken.push(text); }
     ${pageSlice('    function announceVoteWinner(id) {', '    function announceEffectEnd(id) {')}
-    Object.assign(globalThis, { SABOTAGES, WIDTH, HEIGHT, BLOCK_H, BASELINE, MIN_WIDTH, PERFECT_WINDOW, PALETTE, announceVoteWinner });`, context);
+    Object.assign(globalThis, { SABOTAGES, WIDTH, HEIGHT, BLOCK_H, BASELINE, PALETTE, announceVoteWinner });`, context);
   return context;
 }
 
@@ -69,7 +69,7 @@ test('the page view, hints and short names match the frozen page text', () => {
     assert.equal(hint, legacyHint(item.id), `${item.id} hint`);
     assert.equal(short, LegacyPage.STAGE_VOTE_SHORT_NAMES[item.id], `${item.id} short name`);
   }
-  for (const key of ['WIDTH', 'HEIGHT', 'BLOCK_H', 'BASELINE', 'MIN_WIDTH', 'PERFECT_WINDOW', 'PALETTE']) {
+  for (const key of ['WIDTH', 'HEIGHT', 'BLOCK_H', 'BASELINE', 'PALETTE']) {
     assert.deepEqual(copy(page[key]), copy(LegacyCore[key]), `the page reads ${key} from the core`);
   }
 });

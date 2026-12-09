@@ -1,0 +1,561 @@
+/* THEME: Sunset Stack ’94 (16-bit pixel). Paper above stays the default; this block only applies under [data-theme="sunset"].
+   Semantic flips: --paper becomes the dark purple surface and --ink the cream foreground, so every component re-skins. */
+html[data-theme="sunset"] {
+  color-scheme: dark;
+  --paper: #2A1450;
+  --paper-deep: #3A1C6E;
+  --ink: #FFF3E2;
+  --soft-ink: #DEC7F2;
+  --amber: #FFC53D;
+  --vermilion: #FF5964;
+  --teal: #2EC4B6;
+  --dusty-blue: #9B5DE5;
+  --night: #170B33;
+  --line: rgba(255,243,226,.52);
+  --line-light: rgba(255,243,226,.26);
+  --radius: 0px;
+  --font-head: "Press Start 2P", "Courier New", monospace;
+  --font-note: "VT323", "Courier New", monospace;
+  --font-ui: "VT323", "Courier New", monospace;
+}
+html[data-theme="sunset"] body {
+  background: #170B33 linear-gradient(180deg, #3B1466 0, #2A1450 34%, #170B33 78%);
+  font-size: 20px;
+}
+html[data-theme="sunset"] body::after {
+  background-image: repeating-linear-gradient(0deg, rgba(0,0,0,.34) 0 1px, transparent 1px 4px);
+  opacity: .26; mix-blend-mode: normal;
+}
+html[data-theme="sunset"] :focus-visible { outline-color: var(--amber); }
+/* Pixel corners: square everything structural, keep dots/pills that are meant to be round. */
+html[data-theme="sunset"] .button, html[data-theme="sunset"] .theme-select, html[data-theme="sunset"] .mode-pill,
+html[data-theme="sunset"] .status-kicker, html[data-theme="sunset"] .brand-mark, html[data-theme="sunset"] .preview-card,
+html[data-theme="sunset"] .mini-block, html[data-theme="sunset"] .mini-mover, html[data-theme="sunset"] .play-card,
+html[data-theme="sunset"] .game-stage, html[data-theme="sunset"] .side-card, html[data-theme="sunset"] .vote-option,
+html[data-theme="sunset"] .vote-icon, html[data-theme="sunset"] .vote-key, html[data-theme="sunset"] .stat-box,
+html[data-theme="sunset"] .effect-icon, html[data-theme="sunset"] .height-chip, html[data-theme="sunset"] .motion-chip,
+html[data-theme="sunset"] .canvas-message, html[data-theme="sunset"] .chat-flavor-pop, html[data-theme="sunset"] .drop-button,
+html[data-theme="sunset"] .drop-button kbd, html[data-theme="sunset"] .results-frame, html[data-theme="sunset"] .result-info,
+html[data-theme="sunset"] .score-tile, html[data-theme="sunset"] .detail-pill, html[data-theme="sunset"] .dialog,
+html[data-theme="sunset"] .icon-button, html[data-theme="sunset"] .sabotage-list li, html[data-theme="sunset"] .sabotage-guide-icon,
+html[data-theme="sunset"] .text-field, html[data-theme="sunset"] .room-player-list li, html[data-theme="sunset"] .multiplayer-result-card,
+html[data-theme="sunset"] .multiplayer-result-card canvas, html[data-theme="sunset"] .teamwork-result-canvas,
+html[data-theme="sunset"] .dev-effect-button, html[data-theme="sunset"] .dev-feedback { border-radius: 0; }
+html[data-theme="sunset"] .topbar { border-bottom: 3px solid var(--amber); }
+html[data-theme="sunset"] .brand-mark { border: 2px solid var(--ink); background: var(--paper-deep); color: var(--amber); box-shadow: 4px 4px 0 var(--vermilion); }
+html[data-theme="sunset"] .brand-word { font-size: 13px; line-height: 1.5; letter-spacing: 0; text-shadow: 2px 2px 0 var(--vermilion); }
+html[data-theme="sunset"] .theme-select, html[data-theme="sunset"] .solo-assist-select { border: 2px solid var(--ink); background: #170B33; box-shadow: 3px 3px 0 var(--vermilion); font-size: 17px; }
+html[data-theme="sunset"] .live-dot { border-color: #170B33; box-shadow: 0 0 7px var(--teal); }
+html[data-theme="sunset"] h1 { font-size: clamp(25px, 4.4vw, 50px); line-height: 1.45; letter-spacing: 0; text-shadow: 3px 3px 0 #6D28C4, 6px 6px 0 rgba(255,107,53,.65); }
+html[data-theme="sunset"] h1 span { color: var(--vermilion); text-shadow: 3px 3px 0 rgba(23,11,51,.85); }
+html[data-theme="sunset"] .eyebrow { font-size: 16px; }
+html[data-theme="sunset"] .hero-description { font-size: 21px; }
+html[data-theme="sunset"] .button { border-width: 2px; font-size: 19px; box-shadow: 4px 4px 0 #170B33; }
+html[data-theme="sunset"] .button-primary, html[data-theme="sunset"] .room-actions .button-primary {
+  border-color: #170B33; background: #FF6B35; color: #2A1200; box-shadow: 5px 5px 0 var(--amber);
+}
+/* Keep disabled lobby actions legible without resembling an enabled orange action. */
+html[data-theme="sunset"] .room-actions .button-primary:disabled {
+  opacity: 1; background: #2A1450; color: #DEC7F2; border-color: #DEC7F2;
+  border-style: dashed; box-shadow: none;
+}
+html[data-theme="sunset"] .button-primary:hover:not(:disabled), html[data-theme="sunset"] .room-actions .button-primary:hover:not(:disabled) { background: var(--amber); color: #2A1200; }
+html[data-theme="sunset"] .sound-toggle[aria-pressed="true"] { color: #2A1200; }
+html[data-theme="sunset"] .mode-pill { border-width: 2px; font-size: 17px; }
+html[data-theme="sunset"] .mode-pill .soon { font-size: 13px; }
+html[data-theme="sunset"] .status-kicker { border-width: 2px; font-size: 15px; }
+html[data-theme="sunset"] .preview-card { border: 3px solid var(--ink); background: linear-gradient(180deg, #4A1E7E, #2A1450 72%); box-shadow: 8px 8px 0 #FF6B35; }
+html[data-theme="sunset"] .mini-block { border: 2px solid #170B33; box-shadow: inset 0 4px 0 rgba(255,255,255,.35); }
+html[data-theme="sunset"] .mini-mover { border: 2px solid #170B33; box-shadow: 0 0 10px rgba(255,197,61,.75); }
+html[data-theme="sunset"] .mini-caption { font-size: 25px; }
+html[data-theme="sunset"] .screen-heading h2 { font-size: clamp(15px, 2.3vw, 22px); line-height: 1.55; }
+html[data-theme="sunset"] .play-card { border: 3px solid var(--ink); background: #24104A; box-shadow: 8px 8px 0 var(--vermilion); }
+html[data-theme="sunset"] .game-stage { border: 3px solid var(--amber); background: #170B33; box-shadow: 0 0 0 3px #170B33, 0 0 18px rgba(255,107,53,.55); }
+html[data-theme="sunset"] .stage-vote-strip, html[data-theme="sunset"] .stage-vote-chip { border-radius: 0; }
+html[data-theme="sunset"] .height-chip, html[data-theme="sunset"] .motion-chip, html[data-theme="sunset"] .canvas-message, html[data-theme="sunset"] .chat-flavor-pop { border-width: 2px; background: #170B33; }
+html[data-theme="sunset"] .height-chip strong { font-size: 17px; }
+html[data-theme="sunset"] .height-chip span, html[data-theme="sunset"] .canvas-hint { font-size: 16px; }
+html[data-theme="sunset"] .motion-chip { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme="sunset"] #perfect-banner { font-size: 26px; }
+html[data-theme="sunset"] .drop-button { border: 3px solid var(--amber); background: #FF6B35; color: #24102E; box-shadow: 6px 6px 0 #170B33; font-family: var(--font-head); font-size: 13px; }
+html[data-theme="sunset"] .drop-button kbd { border-color: rgba(36,16,46,.65); color: #24102E; font-family: var(--font-ui); font-size: 16px; }
+html[data-theme="sunset"] .control-help { font-size: 17px; }
+html[data-theme="sunset"] .side-card { border: 3px solid var(--ink); box-shadow: 6px 6px 0 rgba(23,11,51,.9); }
+html[data-theme="sunset"] .side-card h3 { font-size: 12px; line-height: 1.7; }
+html[data-theme="sunset"] .timer-label { font-size: 17px; }
+html[data-theme="sunset"] .vote-title { font-size: 18px; }
+html[data-theme="sunset"] .vote-name { font-size: 19px; }
+html[data-theme="sunset"] .vote-count { font-size: 18px; }
+html[data-theme="sunset"] .vote-footer, html[data-theme="sunset"] .vote-help { font-size: 16px; }
+html[data-theme="sunset"] .vote-track { height: 7px; border-radius: 0; background: #170B33; }
+html[data-theme="sunset"] .stat-box span { font-size: 13px; }
+html[data-theme="sunset"] .stat-box strong { font-size: 15px; }
+html[data-theme="sunset"] .effect-name { font-size: 13px; line-height: 1.65; }
+html[data-theme="sunset"] .effect-caption { font-size: 21px; }
+html[data-theme="sunset"] .effect-meter { height: 8px; border-radius: 0; background: rgba(23,11,51,.65); }
+html[data-theme="sunset"] .effect-meter span { background: repeating-linear-gradient(90deg, var(--vermilion) 0 10px, transparent 10px 14px); }
+html[data-theme="sunset"] .results-frame { border: 3px solid var(--amber); box-shadow: 6px 6px 0 var(--vermilion); }
+html[data-theme="sunset"] .result-info { border: 3px solid var(--ink); box-shadow: 6px 6px 0 rgba(23,11,51,.9); }
+html[data-theme="sunset"] .result-info h2 { font-size: clamp(19px, 3vw, 30px); line-height: 1.5; letter-spacing: 0; }
+html[data-theme="sunset"] .result-subtitle, html[data-theme="sunset"] .room-hint, html[data-theme="sunset"] .room-status { font-size: 18px; }
+html[data-theme="sunset"] .score-tile { border-width: 2px; }
+html[data-theme="sunset"] .score-tile span { font-size: 14px; }
+html[data-theme="sunset"] .score-tile strong { font-size: 21px; }
+html[data-theme="sunset"] .detail-pill { border-width: 2px; font-size: 16px; }
+html[data-theme="sunset"] .result-scale { font-size: 16px; }
+html[data-theme="sunset"] .dialog { border: 3px solid var(--ink); box-shadow: 8px 8px 0 var(--vermilion); }
+html[data-theme="sunset"] .dialog::backdrop { background: rgba(23,11,51,.66); }
+html[data-theme="sunset"] .dialog-header h2 { font-size: 18px; line-height: 1.55; }
+html[data-theme="sunset"] .how-steps li { font-size: 18px; }
+html[data-theme="sunset"] .step-num { border-radius: 0; background: #FF6B35; color: #24102E; }
+html[data-theme="sunset"] .sabotage-guide summary { font-size: 18px; }
+html[data-theme="sunset"] .sabotage-list li { font-size: 16px; }
+html[data-theme="sunset"] .sabotage-list strong { font-size: 11px; line-height: 1.6; }
+html[data-theme="sunset"] .room-code-display { font-size: clamp(27px, 6vw, 42px); }
+html[data-theme="sunset"] .room-player-list li { font-size: 17px; }
+html[data-theme="sunset"] .player-connection { font-size: 13px; }
+html[data-theme="sunset"] .turn-timer-row { font-size: 16px; }
+html[data-theme="sunset"] .turn-timer-row strong { font-size: 16px; }
+html[data-theme="sunset"] .multiplayer-results h3 { font-size: 16px; line-height: 1.6; }
+html[data-theme="sunset"] .multiplayer-result-summary { font-size: 18px; }
+html[data-theme="sunset"] .multiplayer-result-card { border: 3px solid var(--ink); }
+html[data-theme="sunset"] .multiplayer-result-card.is-winner { box-shadow: 4px 4px 0 var(--amber); }
+html[data-theme="sunset"] .multiplayer-result-card h4 { font-size: 11px; line-height: 1.6; }
+html[data-theme="sunset"] .multiplayer-result-card p { font-size: 15px; }
+html[data-theme="sunset"] .field-label { font-size: 16px; }
+html[data-theme="sunset"] .text-field { border-width: 2px; font-size: 20px; }
+html[data-theme="sunset"] .room-code-input { font-size: 20px; }
+html[data-theme="sunset"] .dev-panel h3 { font-size: 13px; line-height: 1.65; }
+html[data-theme="sunset"] .dev-panel-description, html[data-theme="sunset"] .dev-feedback { font-size: 16px; }
+html[data-theme="sunset"] .dev-effect-description { font-size: 17px; }
+html[data-theme="sunset"] .dev-category-title { font-size: 14px; }
+html[data-theme="sunset"] .dev-effect-button { font-size: 15px; }
+html[data-theme="sunset"] .dev-effect-button[aria-pressed="true"] { background: var(--amber); color: #24102E; box-shadow: 3px 3px 0 var(--vermilion); }
+html[data-theme="sunset"] .dev-feedback { background: rgba(46,196,182,.14); }
+html[data-theme="sunset"] .footer-note, html[data-theme="sunset"] .home-bottom { font-size: 16px; }
+html[data-theme="sunset"] .top-meta, html[data-theme="sunset"] .game-live, html[data-theme="sunset"] .theme-picker-label { font-size: 15px; }
+@media (max-width: 700px) {
+  html[data-theme="sunset"] .vote-name { font-size: 17px; }
+  html[data-theme="sunset"] .vote-title, html[data-theme="sunset"] .effect-caption { font-size: 18px; }
+  html[data-theme="sunset"] .stat-box strong { font-size: 13px; }
+  html[data-theme="sunset"] .effect-name { font-size: 11px; }
+  html[data-theme="sunset"] .result-info h2 { font-size: 19px; }
+  html[data-theme="sunset"] .score-tile strong { font-size: 18px; }
+  html[data-theme="sunset"] .control-help { font-size: 15px; }
+}
+
+/* THEME: Prime Time (game show). Paper stays the default; this block only applies under [data-theme="primetime"]. */
+html[data-theme="primetime"] {
+  color-scheme: dark; background: #0A1A55;
+  --paper: #12308F; --paper-deep: #0E2574; --ink: #FFFFFF; --soft-ink: #C9D6FF; --amber: #FFC83D; --vermilion: #FF5A52;
+  --teal: #35D0E8; --dusty-blue: #9DB2FF; --night: #0A1A55; --line: rgba(255,200,61,.65); --line-light: rgba(255,255,255,.28);
+  --font-head: "Alfa Slab One", Georgia, serif; --font-note: "Barlow Condensed", "Arial Narrow", sans-serif; --font-ui: "Barlow Condensed", "Arial Narrow", sans-serif;
+}
+html[data-theme="primetime"] body { background: #0A1A55 radial-gradient(ellipse at 50% -10%, #2A52C9 0, #0A1A55 62%) no-repeat; font-size: 20px; font-weight: 500; }
+html[data-theme="primetime"] body::after { background-image: none; }
+html[data-theme="primetime"] :focus-visible { outline-color: var(--amber); }
+html[data-theme="primetime"] .topbar { position: relative; border-bottom: 0; }
+html[data-theme="primetime"] .topbar::after {
+  content: ""; position: absolute; left: 0; right: 0; bottom: -7px; height: 14px; pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, #FFE9A8 0 3px, #FFC83D 4px 5px, rgba(255,200,61,.35) 6px, transparent 9px) 0 0 / 26px 14px repeat-x;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme="primetime"] .topbar::after { animation: pt-chase 1.6s steps(1, end) infinite; }
+  @keyframes pt-chase { 50% { opacity: .5; } }
+}
+html[data-theme="primetime"] .brand-word { color: var(--amber); font-size: 22px; letter-spacing: .04em; text-transform: uppercase; text-shadow: 2px 2px 0 #061238; }
+html[data-theme="primetime"] .brand-mark { border: 2px solid var(--amber); border-radius: 10px; color: var(--amber); background: #0A1A55; box-shadow: 0 0 12px rgba(255,200,61,.55); }
+html[data-theme="primetime"] .theme-select, html[data-theme="primetime"] .solo-assist-select { min-height: 44px; border: 2px solid var(--amber); border-radius: 12px; background: #0A1A55; color: #fff; font-size: 17px; }
+html[data-theme="primetime"] h1 { font: 400 clamp(28px, 4.4vw, 56px)/1.08 var(--font-head); letter-spacing: .01em; text-shadow: 0 4px 0 #061238; }
+html[data-theme="primetime"] h1 span { color: var(--amber); }
+html[data-theme="primetime"] .eyebrow { color: var(--amber); font-size: 16px; letter-spacing: .16em; }
+html[data-theme="primetime"] .hero-description { font-size: clamp(19px, 1.8vw, 23px); line-height: 1.4; }
+html[data-theme="primetime"] .status-kicker { border: 2px solid var(--amber); background: #0A1A55; font-size: 17px; letter-spacing: .08em; text-transform: uppercase; }
+html[data-theme="primetime"] .button, html[data-theme="primetime"] .mode-pill {
+  border: 2px solid var(--amber); background: #0A1A55; color: #fff; font-size: 19px; letter-spacing: .06em; text-transform: uppercase; box-shadow: 0 4px 0 #061238;
+}
+html[data-theme="primetime"] .button:hover:not(:disabled), html[data-theme="primetime"] .mode-pill:not(:disabled):hover { background: #1A3FA8; color: #fff; }
+html[data-theme="primetime"] .button-primary, html[data-theme="primetime"] .room-actions .button-primary {
+  border: 3px solid #FFE9A8; background: var(--amber); color: #1A1200; font: 400 18px/1 var(--font-head); letter-spacing: .06em; box-shadow: 0 6px 0 #8A5A00;
+}
+html[data-theme="primetime"] .button-primary:hover:not(:disabled) { background: #FFD966; color: #1A1200; }
+html[data-theme="primetime"] .button-secondary { background: transparent; }
+html[data-theme="primetime"] .sound-toggle[aria-pressed="true"] { background: var(--amber); color: #1A1200; }
+html[data-theme="primetime"] .preview-card, html[data-theme="primetime"] .game-stage, html[data-theme="primetime"] .results-frame {
+  border: 4px solid var(--amber); box-shadow: 0 0 0 4px #0A1A55, 0 0 30px rgba(255,200,61,.5);
+}
+html[data-theme="primetime"] .preview-card { background: linear-gradient(#0B1233, #1B3CAA); }
+html[data-theme="primetime"] .side-card, html[data-theme="primetime"] .result-info, html[data-theme="primetime"] .play-card {
+  border: 4px solid var(--amber); border-radius: 14px; background: var(--paper); box-shadow: 0 6px 0 #061238;
+}
+html[data-theme="primetime"] .side-card h3 { font: 400 24px/1.15 var(--font-head); }
+html[data-theme="primetime"] .result-info h2, html[data-theme="primetime"] .dialog-header h2 { font: 400 clamp(24px, 3.2vw, 34px)/1.12 var(--font-head); }
+html[data-theme="primetime"] .mini-block { border: 2px solid #061238; }
+html[data-theme="primetime"] .mini-block:nth-child(3n+1) { background: #E5322D; }
+html[data-theme="primetime"] .mini-block:nth-child(3n+2) { background: #35D0E8; }
+html[data-theme="primetime"] .mini-block:nth-child(3n) { background: #F2F5FF; }
+html[data-theme="primetime"] .mini-mover { border: 2px solid #061238; }
+html[data-theme="primetime"] .vote-option { border: 3px solid rgba(255,255,255,.7); border-radius: 12px; background: #0A1A55; }
+html[data-theme="primetime"] .stage-vote-strip { border: 2px solid var(--amber); border-radius: 10px; background: #0A1A55; }
+html[data-theme="primetime"] .stage-vote-chip { border: 2px solid rgba(255,255,255,.7); border-radius: 7px; color: #fff; background: #0A1A55; }
+html[data-theme="primetime"] .stage-vote-name, html[data-theme="primetime"] .stage-vote-count { color: #fff; }
+html[data-theme="primetime"] .vote-option:hover:not(:disabled) { border-color: var(--amber); background: #0E2574; }
+html[data-theme="primetime"] .vote-key { border: 0; border-radius: 50%; background: var(--amber); color: #1A1200; font: 400 16px/1 var(--font-head); }
+html[data-theme="primetime"] .vote-track { height: 6px; background: rgba(255,255,255,.15); }
+html[data-theme="primetime"] .stat-box { border: 3px solid var(--line-light); border-radius: 12px; }
+html[data-theme="primetime"] .stat-box span { font-size: 13px; letter-spacing: .1em; color: var(--soft-ink); }
+html[data-theme="primetime"] .stat-box strong { font: 400 22px/1 var(--font-head); }
+html[data-theme="primetime"] .effect-name { font: 400 20px/1.1 var(--font-head); color: var(--amber); }
+html[data-theme="primetime"] .effect-meter { height: 8px; background: rgba(255,255,255,.18); }
+html[data-theme="primetime"] .drop-button { border: 4px solid #FFE9A8; background: var(--amber); color: #1A1200; font: 400 24px/1 var(--font-head); letter-spacing: .06em; box-shadow: 0 6px 0 #8A5A00; }
+html[data-theme="primetime"] .drop-button kbd { color: #1A1200; border-color: rgba(26,18,0,.6); }
+html[data-theme="primetime"] .dialog { border: 4px solid var(--amber); background: var(--paper-deep); box-shadow: 0 8px 0 #061238; }
+html[data-theme="primetime"] .dialog::backdrop { background: rgba(6,18,56,.75); }
+html[data-theme="primetime"] .step-num { border-radius: 50%; background: var(--amber); color: #1A1200; }
+html[data-theme="primetime"] .room-code-display { color: var(--amber); letter-spacing: .12em; }
+html[data-theme="primetime"] .multiplayer-result-card { border: 3px solid var(--line-light); }
+html[data-theme="primetime"] .multiplayer-result-card.is-winner { border-color: var(--amber); box-shadow: 0 0 0 3px var(--amber); }
+html[data-theme="primetime"] .text-field { border: 2px solid var(--amber); font-size: 22px; }
+html[data-theme="primetime"] .dev-effect-button[aria-pressed="true"] { background: var(--amber); color: #1A1200; }
+html[data-theme="primetime"] .dev-feedback { background: rgba(53,208,232,.14); }
+html[data-theme="primetime"] .vote-name, html[data-theme="primetime"] .room-player-list li, html[data-theme="primetime"] .how-steps li { font-size: 21px; }
+html[data-theme="primetime"] .vote-title, html[data-theme="primetime"] .effect-caption, html[data-theme="primetime"] .control-help, html[data-theme="primetime"] .multiplayer-result-summary { font-size: 19px; }
+html[data-theme="primetime"] .vote-footer, html[data-theme="primetime"] .vote-help, html[data-theme="primetime"] .vote-count { font-size: 17px; }
+html[data-theme="primetime"] .vote-help { line-height: 1.3; }
+html[data-theme="primetime"] .dev-panel h3 { font-size: 26px; }
+html[data-theme="primetime"] .dev-panel-description { font-size: 18px; line-height: 1.35; }
+html[data-theme="primetime"] .dev-effect-description { font-size: 19px; font-weight: 700; line-height: 1.3; min-height: 0; }
+html[data-theme="primetime"] .dev-effect-groups { scrollbar-color: var(--amber) #0A1A55; scrollbar-width: thin; gap: 14px; }
+html[data-theme="primetime"] .dev-category-title { font-size: 16px; font-weight: 700; letter-spacing: .12em; color: var(--amber); }
+html[data-theme="primetime"] .dev-effect-grid { gap: 8px; }
+html[data-theme="primetime"] .dev-effect-button { min-height: 52px; padding: 6px 10px; gap: 8px; border: 2px solid rgba(255,255,255,.55); border-radius: 10px; background: #0A1A55; font-size: 18px; font-weight: 700; line-height: 1.1; letter-spacing: .02em; }
+html[data-theme="primetime"] .dev-effect-button svg { width: 26px; height: 26px; flex-basis: 26px; }
+html[data-theme="primetime"] .dev-effect-button:hover { border-color: var(--amber); }
+html[data-theme="primetime"] .dev-effect-button[aria-pressed="true"] { border: 2px solid #FFE9A8; box-shadow: 0 3px 0 #8A5A00; }
+html[data-theme="primetime"] .dev-actions .button { min-height: 52px; font-size: 18px; }
+html[data-theme="primetime"] .dev-actions .button-primary { font-size: 15px; line-height: 1.15; }
+html[data-theme="primetime"] .dev-feedback { font-size: 18px; line-height: 1.3; }
+html[data-theme="primetime"] .top-meta, html[data-theme="primetime"] .game-live, html[data-theme="primetime"] .theme-picker-label, html[data-theme="primetime"] .footer-note, html[data-theme="primetime"] .home-bottom { font-size: 16px; }
+.vote-option.is-host-tiebreak, .stage-vote-chip.is-host-tiebreak { outline: 2px solid var(--vermilion); outline-offset: -4px; }
+@media (max-width: 700px) {
+  html[data-theme="primetime"] .brand-word { font-size: 18px; }
+  html[data-theme="primetime"] .side-card h3 { font-size: 20px; }
+  html[data-theme="primetime"] .vote-name { font-size: 19px; }
+}
+
+/* THEME GEOMETRY CONTRACT. Every theme shares the same layout boxes so switching theme never moves anything:
+   themes may change font, colour, borders, shadows and ornament, but not these sizes. Keep this block LAST in the stylesheet,
+   and when adding a theme set only --h1-fit here (the headline font as a ratio of the shared line pitch). */
+html { --h1-pitch: clamp(40px, 6.72vw, 86.5px); --h1-fit: 1.087; }
+html[data-theme="sunset"] { --h1-fit: .62; }
+html[data-theme="primetime"] { --h1-fit: .9; }
+html:is([data-theme]) h1 { font-size: calc(var(--h1-pitch) * var(--h1-fit)); line-height: var(--h1-pitch); margin-bottom: 18px; }
+html:is([data-theme]) .topbar { min-height: 58px; }
+html:is([data-theme]) .status-kicker { box-sizing: border-box; height: 32px; padding-block: 0; margin-bottom: 20px; }
+html:is([data-theme]) .screen-heading { min-height: 62px; }
+html:is([data-theme]) .screen-heading h2 { line-height: 34px; }
+html:is([data-theme]) .screen-heading .eyebrow { line-height: 18px; }
+html:is([data-theme]) .home-bottom { box-sizing: border-box; height: 44px; }
+html:is([data-theme]) .footer-note { line-height: 22px; min-height: 30px; }
+html:is([data-theme]) .vote-footer { height: 20px; }
+html:is([data-theme]) .effect-meter { height: 8px; }
+@media (max-width: 700px) {
+  /* Phones: the Sound button is icon-only in every theme (its accessible name is unchanged), so no theme's wider font can crowd the top bar. */
+  html:is([data-theme]) .sound-toggle { flex: 0 0 auto; min-width: 48px; padding: 0 12px; }
+  html:is([data-theme]) .sound-toggle #sound-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  html:is([data-theme]) .top-tools { flex: 0 0 auto; }
+  html:is([data-theme]) .brand { flex: 1 1 0; min-width: 0; }
+  html:is([data-theme]) .theme-select { width: 108px; max-width: 100%; }
+  html:is([data-theme]) .motion-select { width: 85px; }
+  @media (max-width: 450px) { html:is([data-theme]) .brand-word { display: none; } html:is([data-theme]) .theme-select { width: 90px; } html:is([data-theme]) .motion-select { width: 82px; } }
+  html[data-theme="primetime"] .brand-word { font-size: 16px; }
+  /* Same rule as desktop: border + padding is constant, so thicker borders never change card or stage size. */
+  html:is([data-theme]) .play-card { padding: calc(9px - var(--bw)); }
+  html:is([data-theme]) .side-card { padding: calc(11px - var(--bw)); }
+  html:is([data-theme]) .control-help { line-height: 16px; min-height: 48px; display: flex; align-items: center; }
+  html[data-theme="primetime"] .control-help { font-size: 15px; }
+  html[data-theme="primetime"] .mode-pill { font-size: 16px; letter-spacing: .02em; padding-inline: 10px; }
+}
+html:is([data-theme]) .card-heading { box-sizing: border-box; height: 20px; line-height: 20px; align-items: center; }
+html { --bw: 1px; }
+html[data-theme="sunset"] { --bw: 3px; }
+html[data-theme="primetime"] { --bw: 4px; }
+@media (min-width: 701px) {
+  /* border + padding is constant, so a thicker theme border eats padding instead of growing the card */
+  html:is([data-theme]) .side-card { padding: calc(16px - var(--bw)); }
+  html:is([data-theme]) .play-card { padding: calc(21px - var(--bw)); }
+}
+html:is([data-theme]) .side-card h3 { line-height: 28px; min-height: 28px; }
+html:is([data-theme]) #vote-heading { min-height: 56px; }
+html:is([data-theme]) .vote-title { line-height: 24px; min-height: 24px; }
+html:is([data-theme]) .vote-help { line-height: 20px; min-height: 60px; }
+html:is([data-theme]) .effect-name { line-height: 24px; min-height: 24px; }
+html:is([data-theme]) .effect-caption { line-height: 22px; min-height: 88px; }
+html:is([data-theme]) .hero-description { font-size: clamp(16px, 1.6vw, 20px); line-height: 29px; min-height: 87px; }
+html:is([data-theme]) .stat-box { box-sizing: border-box; height: 60px; display: flex; flex-direction: column; justify-content: center; }
+html:is([data-theme]) .vote-option { min-height: 50px; }
+html:is([data-theme]) .dev-effect-button { min-height: 48px; }
+html:is([data-theme]) .dev-actions .button { min-height: 50px; }
+/* F-022: decision-critical phone text must remain legible in every theme. */
+@media (max-width: 700px) {
+  html:is([data-theme]) .vote-name { font-size: max(14px, 1em); white-space: normal; overflow-wrap: anywhere; }
+  html[data-theme="sunset"] .vote-name { font-size: 17px; }
+  html[data-theme="primetime"] .vote-name { font-size: 21px; }
+  html:is([data-theme]) .stage-vote-name, html:is([data-theme]) .stage-vote-count { font-size: 12px; }
+  html:is([data-theme]) .stage-vote-chip { grid-template-rows: 14px minmax(12px, auto) 12px; }
+  html:is([data-theme]) .motion-chip, html:is([data-theme]) .vote-footer, html:is([data-theme]) .vote-help,
+  html:is([data-theme]) .control-help, html:is([data-theme]) .stat-box span, html:is([data-theme]) .height-chip span,
+  html:is([data-theme]) .canvas-hint, html:is([data-theme]) .eyebrow, html:is([data-theme]) .game-live { font-size: 12px; }
+  html[data-theme="sunset"] .motion-chip { font-size: 15px; }
+  html[data-theme="sunset"] .height-chip span, html[data-theme="sunset"] .canvas-hint { font-size: 16px; }
+  html[data-theme="sunset"] .control-help, html[data-theme="primetime"] .control-help { font-size: 15px; }
+  html[data-theme="primetime"] .vote-footer, html[data-theme="primetime"] .vote-help { font-size: 17px; }
+  html:is([data-theme]) .effect-name { font-size: 17px; overflow-wrap: anywhere; }
+  html[data-theme="sunset"] .effect-name { font-size: 14px; }
+  html[data-theme="sunset"] .sabotage-list strong { font-size: 12px; }
+}
+  /* ===== 3D layer (client3d -> public/stack3d.js) ===================================================================
+   The world is a fixed WebGL canvas behind the whole app; panels turn to glass and the stage frames become transparent
+   so the 3D tower lands inside the stage frames the page lays out. All rules start with html:root, which keeps the
+   specificity they had when they hung off the old html.has-3d class, so they still outrank the base and theme rules. */
+#stage3d { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+#webgl-required { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; text-align: center; background: var(--paper); color: var(--ink); }
+#webgl-required h1 { margin: 0; font-size: 28px; }
+#webgl-required p { margin: 0; max-width: 460px; }
+html:root { --glass: rgba(244,237,223,.82); --edge: rgba(42,37,32,.3); }
+@supports (background: color-mix(in srgb, red, blue)) { html:root { --glass: color-mix(in srgb, var(--paper) 80%, transparent); --edge: color-mix(in srgb, var(--ink) 32%, transparent); } }
+html:root body { background: transparent; }
+html:root body::after { opacity: .03; }
+html:root .topbar { border-bottom-color: transparent; padding: 0 10px; border-radius: 0 0 16px 16px; background: linear-gradient(to bottom, var(--glass), transparent); }
+html:root .home-copy, html:root .home-bottom, html:root .side-card, html:root .result-info, html:root .multiplayer-results,
+html:root .screen-heading, html:root .canvas-hint, html:root .control-row, html:root .control-help {
+  background: var(--glass); -webkit-backdrop-filter: blur(14px) saturate(1.25); backdrop-filter: blur(14px) saturate(1.25);
+}
+html:root .home-copy { padding: 22px 24px; border-radius: 22px; }
+html:root .screen-heading { padding: 8px 14px; border-radius: 16px; }
+html:root .canvas-hint { padding: 4px 12px; border-radius: 999px; }
+html:root .play-card { background: transparent; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html:root .game-stage, html:root .results-frame { background: transparent; border-color: transparent; box-shadow: none; } /* no box: the tower stands in the open world (the border keeps its width, so the layout and the camera's framing do not move) */
+html:root .home-aside { display: none; }
+html:root .home-grid { grid-template-columns: minmax(300px, 520px) 1fr; }
+html:root #perfect-banner, html:root #canvas-toast { display: none; } /* PERFECT!, TIMBER! and the sabotage's name are 3D lettering in the world */
+/* The bottoms of the pages. The strip under the home scene and the Drop row under the tower were flat, square-cornered pale boxes with their text on the
+   very edge, lying on the 3D floor. They are rounded, padded glass now, in the family of the headings. The strip keeps its 44px on one line and only grows
+   when its words wrap (a phone). The row's glass is one pill round the Drop key and its help (the content keeps the width it always had, so the help never
+   re-wraps), and the tone button has room of its own below it instead of sitting on the pill's edge. */
+html:root .home-bottom {
+  min-height: 44px; height: auto; padding: 8px 18px; column-gap: 24px; row-gap: 2px;
+  border: 1px solid var(--edge); border-radius: 16px; box-shadow: 0 12px 26px -18px rgba(12, 6, 2, .5);
+}
+html:root .home-bottom > span:first-child strong { padding: 1px 7px 2px; border: 1px solid var(--edge); border-radius: 6px; background: var(--paper); box-shadow: 0 2px 0 var(--edge); }
+html:root .control-row {
+  width: auto; margin-top: 4px; padding: 9px 14px 11px; justify-content: center;
+  border: 1px solid var(--edge); border-radius: 20px; box-shadow: 0 12px 26px -18px rgba(12, 6, 2, .5);
+}
+html:root .control-help { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; } /* the row is the glass; a second layer behind the help only doubled it */
+html:root .play-card > .position-audio-toggle { margin-top: 10px; }
+@media (max-width: 700px) {
+  html:root .home-bottom { justify-content: center; padding: 8px 14px; text-align: center; }
+  html:root .control-row { padding: 8px 10px 10px; border-radius: 18px; }
+}
+/* Multiplayer results: the 3D podium of final towers owns the open space, the cards become a glass column beside it. */
+html:root .multiplayer-results { padding: 18px 22px 20px; border: 1px solid var(--edge); border-radius: 22px; }
+@media (min-width: 981px) {
+  html:root .multiplayer-results { width: min(560px, 44vw); max-width: none; margin: 14px 0 24px auto; }
+  html:root .multiplayer-result-grid { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  html:root .multiplayer-result-card canvas, html:root .teamwork-result-canvas { display: none; }
+}
+@media (max-width: 980px) {
+  html:root .multiplayer-results { margin-top: min(40vh, 340px); }
+}
+@media (max-width: 900px) {
+  html:root #title-screen { padding-top: min(54vh, 480px); }
+  html:root .home-grid { grid-template-columns: 1fr; }
+}
+/* Turning the home scene: hold the left or right mouse button on it and drag (a finger swipes sideways; vertical swipes still scroll).
+   The hint and the buttons are created by the 3D layer inside #title-screen and sit in the corner of the 3D region. */
+html:root #title-screen, html:root #solo-result-layout .results-frame { touch-action: pan-y pinch-zoom; }
+html.orbiting, html.orbiting * { -webkit-user-select: none !important; user-select: none !important; }
+.orbit-hud { position: fixed; z-index: 4; transform: translate(-100%, -100%); display: flex; flex-direction: column; align-items: flex-end; gap: 8px; max-width: calc(100vw - 20px); pointer-events: none; }
+.orbit-row, .toy-dock { display: flex; align-items: center; justify-content: flex-end; gap: 8px; max-width: 100%; }
+.orbit-hud .orbit-btn, .orbit-hud .toy-key { pointer-events: auto; }
+.toy-key { min-height: 46px; padding: 0 16px 0 13px; gap: 8px; font-size: 13.5px; white-space: nowrap; }
+.toy-key svg { width: 18px; height: 18px; flex: 0 0 auto; display: block; }
+.toy-short { display: none; }
+.orbit-hint {
+  margin: 0; padding: 8px 14px; border: 1px solid var(--edge); border-radius: 999px; background: var(--glass); color: var(--ink);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2);
+  font-size: 12px; font-weight: 600; letter-spacing: .01em; white-space: nowrap; transition: opacity .7s ease, transform .7s ease;
+}
+.orbit-hint b { font-weight: 800; }
+.orbit-hint-short { display: none; }
+.orbit-hud.is-quiet .orbit-hint { opacity: 0; transform: translateY(6px); }
+.orbit-btn {
+  min-height: 40px; min-width: 40px; padding: 0; border-color: var(--edge); border-radius: 999px; background: var(--glass);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2);
+}
+.orbit-btn svg { width: 18px; height: 18px; display: block; }
+.orbit-btn[data-orbit="reset"] { display: none; }
+.orbit-hud.is-rotated .orbit-btn[data-orbit="reset"] { display: inline-flex; }
+/* An Effect (Macro Zoom) holds the View: the controls stay where they are, greyed out, and say so on hover. */
+.orbit-hud.is-held .orbit-btn { opacity: .38; cursor: not-allowed; }
+@media (max-width: 640px) { .orbit-hint-full, .toy-full { display: none; } .orbit-hint-short, .toy-short { display: inline; } .toy-key { padding: 0 13px 0 11px; } .orbit-row { flex-wrap: wrap; } }
+/* The game's view controls (zoom, turn, reset) sit in the bottom-right corner of the play field, over the floor, with the hint above them; they stay quiet until the pointer is near.
+   The right button turns the view there (the left is DROP), the wheel zooms, and a right-drag shows the grab cursor on the board. */
+.orbit-hud.is-stage { gap: 6px; }
+.orbit-hud.is-stage .orbit-btn { min-width: 36px; min-height: 36px; }
+.orbit-hud.is-stage .orbit-row { opacity: .8; transition: opacity .2s ease; }
+.orbit-hud.is-stage:hover .orbit-row, .orbit-hud.is-stage:focus-within .orbit-row { opacity: 1; }
+html.orbiting #game-canvas { cursor: grabbing; }
+/* The lobby's controls sit in the bottom-right corner of the room screen, under the cards. Below 900 px the cards cover the whole scene (see update_lobby), so there is nothing to turn or zoom and they step aside. */
+@media (max-width: 899px) { #orbit-hud-lobby { display: none; } }
+
+/* Tactile 3D UI (only while the 3D layer runs): buttons, the vote keys and the Space bar are keycaps. Each has a side wall of real
+   depth (a box-shadow in a darker shade, a different one per theme), rests a little proud, lifts on hover and sinks into its wall
+   when pressed: by pointer, by touch, or by the keyboard key it is named after (the layer adds .is-pressed for Space and 1 / 2 / 3). */
+html:root { --cap-depth: 5px; --cap-wall: #2A2520; --cap-strong: #0D0B09; --cap-shine: rgba(255, 255, 255, .42); }
+html:root[data-theme="sunset"] { --cap-wall: #8A1F78; --cap-strong: #170B33; --cap-shine: rgba(255, 255, 255, .3); }
+html:root[data-theme="primetime"] { --cap-wall: #7A5200; --cap-strong: #8A5A00; --cap-shine: rgba(255, 255, 255, .45); }
+html:root .button:not(:disabled), html:root .drop-button:not(:disabled), html:root .vote-key {
+  --cap-now: var(--cap-wall); transform: translateY(-1px);
+  box-shadow: 0 var(--cap-depth) 0 var(--cap-now), 0 calc(var(--cap-depth) + 3px) 10px rgba(12, 6, 2, .28), inset 0 1.5px 0 var(--cap-shine);
+  transition: transform .09s cubic-bezier(.3, .7, .4, 1), box-shadow .09s cubic-bezier(.3, .7, .4, 1), background-color .18s ease, color .18s ease, opacity .16s ease;
+}
+html:root .button-primary:not(:disabled), html:root .drop-button:not(:disabled) { --cap-now: var(--cap-strong); --cap-depth: 6px; }
+html:root .vote-key { --cap-depth: 3px; }
+html:root .button:hover:not(:disabled), html:root .drop-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 calc(var(--cap-depth) + 1px) 0 var(--cap-now), 0 calc(var(--cap-depth) + 5px) 14px rgba(12, 6, 2, .3), inset 0 1.5px 0 var(--cap-shine);
+}
+html:root .button:active:not(:disabled), html:root .drop-button:active:not(:disabled), html:root .button.is-pressed, html:root .drop-button.is-pressed,
+html:root .vote-option:active:not(:disabled) .vote-key, html:root .vote-option.is-pressed .vote-key {
+  transform: translateY(calc(var(--cap-depth) - 1px));
+  box-shadow: 0 1px 0 var(--cap-now), 0 2px 4px rgba(12, 6, 2, .25), inset 0 1.5px 0 var(--cap-shine); transition-duration: .05s;
+}
+html:root .vote-option.is-pressed { transform: translateY(1px); }
+/* the sculpted glyphs (brand emblem, speaker) replace the flat drawings: the speaker shows its waves while sound is on and a cross while it is off */
+html:root .sound-toggle svg { width: 26px; height: 26px; }
+html:root .brand-mark svg { width: 28px; height: 28px; }
+html:root .sound-toggle .speaker-off { display: none; }
+html:root .sound-toggle[aria-pressed="false"] .speaker-on { display: none; }
+html:root .sound-toggle[aria-pressed="false"] .speaker-off { display: inline; }
+/* the deck tilt is applied by the layer while the pointer is over a deck, and removed again when it leaves */
+html:root .is-tilting { will-change: transform; transition: none; }
+
+/* ===== Pixel-grid feel (3D layer only) =================================================================================
+   Crisp, stepped interaction after RASTER/27: hovers and fills move in whole steps (steps(), never an ease), nothing blurs, and everything
+   new here is square-cornered. The parts that need script are client3d/pixel-ui.js (the cursor trail, the wordmark's jitter, the colour a
+   hovered player row floods with); the rest is this CSS. Pointer-only rules sit in (hover: hover) and (pointer: fine), so a touch screen
+   gets none of it. Reduced Motion needs nothing special: the page's own html[data-motion="reduced"] rule makes every transition instant,
+   and the one delay used below is cleared for it. The tokens are the page's own, per theme; test/pixel-ui.test.js checks every pair against AA. */
+html:root { --wipe-a: var(--amber); --wipe-a-fg: #2A2520; --wipe-b: var(--amber); --wipe-b-fg: #2A2520; --fg-amber: #2A2520; --fg-teal: #000000; --fg-blue: #2A2520; --fg-red: #000000; }
+html:root[data-theme="sunset"] { --wipe-a: var(--teal); --wipe-a-fg: #170B33; --wipe-b: var(--amber); --wipe-b-fg: #170B33; --fg-amber: #170B33; --fg-teal: #170B33; --fg-blue: #000000; --fg-red: #170B33; }
+html:root[data-theme="primetime"] { --wipe-a: var(--teal); --wipe-a-fg: #0A1A55; --wipe-b: var(--amber); --wipe-b-fg: #1A1200; --fg-amber: #0A1A55; --fg-teal: #0A1A55; --fg-blue: #0A1A55; --fg-red: #0A1A55; }
+/* the colour a row floods with, and the text on it: a vote row has its slot's colour (the one its .vote-fill already has), a score tile the theme's amber,
+   a player row its player's own (pixel-ui.js writes that one, from the colour dot, when the pointer arrives; amber until then) */
+html:root :is(.vote-option, .score-tile, .room-player-list li) { --row-accent: var(--amber); --row-fg: var(--fg-amber); }
+html:root .vote-option[data-option-index="0"] { --row-accent: var(--teal); --row-fg: var(--fg-teal); }
+html:root .vote-option[data-option-index="1"] { --row-accent: var(--dusty-blue); --row-fg: var(--fg-blue); }
+html:root .vote-option[data-option-index="2"] { --row-accent: var(--vermilion); --row-fg: var(--fg-red); }
+/* the cursor trail's canvas (made and removed by the layer), and the wordmark's pixels (shown in place of the text for 180 ms) */
+html:root .pixel-trail { position: fixed; inset: 0; z-index: 70; width: 100%; height: 100%; pointer-events: none; image-rendering: pixelated; }
+html:root .brand { position: relative; }
+html:root .brand.is-pixelating .brand-word { visibility: hidden; }
+html:root .brand-pixels { display: block; shape-rendering: crispEdges; }
+/* text links (the page has none today): a 1px underline that is drawn from the left in six steps */
+html:root a[href]:not(.button) { position: relative; text-decoration: none; }
+html:root a[href]:not(.button)::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: 0 50%; transition: transform 180ms steps(6); }
+html:root a[href]:not(.button):focus-visible::after { transform: scaleX(1); }
+@media (hover: hover) and (pointer: fine) {
+  html:root a[href]:not(.button):hover::after { transform: scaleX(1); }
+  /* Primary and secondary buttons: the keycap lift and press are the same, only stepped (the DROP bar and the vote keys keep their own feel), and an accent wipes
+     in from the left in six steps, the label flipping at the half-way mark. The host clips the wipe to its own shape; the wipe itself has no corners to round. */
+  html:root :is(.button-primary, .button-secondary):not(:disabled) {
+    position: relative; isolation: isolate; overflow: hidden;
+    transition: transform .09s steps(3), box-shadow .09s steps(3), background-color .09s steps(3), color 0s steps(1) 120ms, opacity .16s steps(4);
+  }
+  html:root .button-primary:not(:disabled) { --wipe: var(--wipe-a); --wipe-fg: var(--wipe-a-fg); }
+  html:root .button-secondary:not(:disabled) { --wipe: var(--wipe-b); --wipe-fg: var(--wipe-b-fg); }
+  html:root :is(.button-primary, .button-secondary):not(:disabled)::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--wipe);
+    transform: scaleX(0); transform-origin: 0 50%; transition: transform 240ms steps(6, start);
+  }
+  html:root :is(.button-primary, .button-secondary):not(:disabled):is(:hover, :focus-visible)::before { transform: scaleX(1); }
+  html:root :is(.button-primary, .button-secondary):not(:disabled):is(:hover, :focus-visible) { color: var(--wipe-fg); }
+  /* Rows flood at once, solid, to their own colour (no fade); the text flips to whichever reads, and the progress bar flips with it so it stays seen.
+     Nothing changes size or position. A vote row floods for the keys 1 / 2 / 3 too (tactile.js adds .is-pressed). */
+  html:root :is(.vote-option, .score-tile, .room-player-list li) { transition: none; }
+  html:root .vote-option:not(:disabled):is(:hover, :focus-visible, .is-pressed) { border-color: var(--ink); background: var(--row-accent); color: var(--row-fg); }
+  html:root .vote-option:not(:disabled):is(:hover, :focus-visible, .is-pressed) :is(.vote-name, .vote-count, .vote-description, .vote-pick) { color: var(--row-fg); }
+  html:root .vote-option:not(:disabled):is(:hover, :focus-visible, .is-pressed) .vote-fill { background: var(--row-fg); }
+  html:root .room-player-list li:hover { border-color: var(--ink); background: var(--row-accent); color: var(--row-fg); }
+  html:root .room-player-list li:hover :is(strong, .player-connection) { color: var(--row-fg); }
+  html:root .score-tile:hover { background: var(--row-accent); color: var(--row-fg); }
+  html:root .score-tile:hover :is(span, strong) { color: var(--row-fg); }
+}
+html:root[data-motion="reduced"] :is(.button-primary, .button-secondary) { transition-delay: 0s !important; }
+
+/* ===== Panels and text (3D layer) =====================================================================================
+   The menu and every side card are frosted glass that faces slightly inward (the left ones turn their far edge away, the right ones
+   the same the other way) and tilts a little with the pointer. Headings are extruded in each theme's own colours. The menu is held
+   back while SABOTAGE STACK rains down, then (like every panel of every screen, as the camera arrives) swings in from depth. */
+html:root { --face: 0deg; --sign: 1; --tx: 0; --ty: 0; --swing-base: .05s; --ext-1: #D5472F; --ext-2: #A8301E; --ext-3: #6E1F14; --ext-drop: rgba(42, 37, 32, .3); }
+html:root[data-theme="sunset"] { --ext-1: #FF4FD8; --ext-2: #B22A9C; --ext-3: #5E1470; --ext-drop: rgba(8, 0, 24, .6); }
+html:root[data-theme="primetime"] { --ext-1: #FFC83D; --ext-2: #C8921A; --ext-3: #7A5200; --ext-drop: rgba(2, 8, 40, .65); }
+html:root body[data-screen="game"], html:root body[data-screen="results"], html:root body[data-screen="lobby"] { --swing-base: .5s; }
+html:root :is(.home-copy, .side-card, .result-info, .multiplayer-results, .preview-card) {
+  transform: perspective(1200px) rotateX(calc(var(--tx) * 1deg)) rotateY(calc(var(--face) + var(--ty) * 1deg));
+}
+@media (min-width: 901px) {
+  html:root :is(.home-copy, .room-code-card) { --face: 5.5deg; --sign: 1; transform-origin: 0 50%; }
+  html:root :is(.side-stack .side-card, .room-player-card, .result-info, .multiplayer-results, .preview-card) { --face: -5.5deg; --sign: -1; transform-origin: 100% 50%; }
+}
+@keyframes panel-swing {
+  from { opacity: 0; transform: perspective(1200px) translate3d(calc(var(--sign) * -150px), 48px, -640px) rotateX(14deg) rotateY(calc(var(--face) + var(--sign) * 36deg)); }
+  to { opacity: 1; transform: perspective(1200px) translate3d(0, 0, 0) rotateX(0deg) rotateY(var(--face)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:root:not([data-motion="reduced"]):not([data-intro="hold"]) :is(.home-copy, .home-bottom, .side-card, .result-info, .multiplayer-results, .screen-heading, .play-card, .room-lobby-layout > *) {
+    animation: panel-swing .95s cubic-bezier(.17, .84, .28, 1) calc(var(--swing-base) + var(--swing-delay, 0s)) backwards;
+  }
+}
+html:root .screen-heading { --swing-delay: 0s; }
+html:root .play-card, html:root .home-bottom { --swing-delay: .14s; }
+html:root .side-stack > :nth-child(1), html:root .room-lobby-layout > :nth-child(1) { --swing-delay: .16s; }
+html:root .side-stack > :nth-child(2), html:root .room-lobby-layout > :nth-child(2) { --swing-delay: .25s; }
+html:root .side-stack > :nth-child(3), html:root .result-info { --swing-delay: .34s; }
+html:root .side-stack > :nth-child(4), html:root .multiplayer-results { --swing-delay: .43s; }
+html:root .side-stack > :nth-child(n+5) { --swing-delay: .5s; }
+@keyframes hud-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) { html:root:not([data-motion="reduced"]):not([data-intro="hold"]) .orbit-hud { animation: hud-in .8s ease .4s backwards; } }
+html:root[data-intro="hold"] :is(.home-copy, .home-bottom, .orbit-hud) { visibility: hidden; opacity: 0; }
+/* headings stand off the glass: a stack of solid layers, in the theme's colours, over a soft shadow */
+html:root :is(#title-heading, .screen-heading h2, .result-info h2, .multiplayer-results h2) {
+  text-shadow: 1px 1px 0 var(--ext-1), 2px 2px 0 var(--ext-1), 3px 3px 0 var(--ext-2), 4px 4px 0 var(--ext-2), 5px 5px 0 var(--ext-3), 6px 6px 0 var(--ext-3), 7px 10px 13px var(--ext-drop);
+}
+html:root :is(.side-card h3, .multiplayer-results h3, .preview-heading span:first-child) {
+  text-shadow: 1px 1px 0 var(--ext-1), 2px 2px 0 var(--ext-2), 3px 3px 0 var(--ext-3), 4px 6px 8px var(--ext-drop);
+}
+html:root #title-heading { margin: 6px 6px 14px 0; font-size: clamp(23px, 2.35vw, 32px); line-height: 1.14; letter-spacing: .005em; padding-bottom: 6px; }
+html:root #title-heading span { --ext-1: #9A2F1D; --ext-2: #70200F; --ext-3: #45120A; }
+html:root[data-theme="sunset"] #title-heading { font-size: clamp(13px, 1.3vw, 18px); line-height: 1.55; }
+html:root[data-theme="sunset"] #title-heading span { --ext-1: #FF8A3D; --ext-2: #B24A1A; --ext-3: #5A1E0A; }
+html:root[data-theme="primetime"] #title-heading { font-size: clamp(25px, 2.6vw, 36px); line-height: 1.08; }
+html:root[data-theme="primetime"] #title-heading span { --ext-1: #FFE28A; --ext-2: #C8921A; --ext-3: #7A5200; }
+@media (max-width: 900px) { html:root #title-heading { font-size: clamp(22px, 6vw, 30px); } html:root[data-theme="sunset"] #title-heading { font-size: clamp(12px, 3.4vw, 17px); } }
+/* panel icons: a thick token that turns slowly (icon-turn.js wraps each <svg> in a holder and adds the darker copies behind it) */
+html:root .icon-turn { display: inline-grid; place-items: center; transform-style: preserve-3d; transform: perspective(210px) rotateY(-14deg); }
+html:root .icon-turn > svg { grid-area: 1 / 1; }
+html:root .icon-turn > .icon-back { transform: translateZ(calc(var(--layer) * -1.5px)); filter: brightness(calc(1 - var(--layer) * .13)) saturate(.9); pointer-events: none; }
+@keyframes icon-turn { 0%, 100% { transform: perspective(210px) rotateY(-46deg); } 50% { transform: perspective(210px) rotateY(46deg); } }
+@media (prefers-reduced-motion: no-preference) { html:root:not([data-motion="reduced"]) .icon-turn { animation: icon-turn 10.5s ease-in-out infinite; animation-delay: var(--turn-delay, 0s); } }
+/* "Chat voted: Earthquake": the pill under the title while chat is sabotaging it */
+.chat-caption {
+  position: fixed; z-index: 3; left: 50%; top: 90%; display: inline-flex; align-items: center; gap: 10px; max-width: calc(100vw - 24px); padding: 7px 20px 7px 9px;
+  border: 1px solid var(--edge, rgba(42, 37, 32, .3)); border-radius: 999px; background: var(--glass, rgba(244, 237, 223, .82)); color: var(--ink);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2); box-shadow: 0 6px 18px rgba(12, 6, 2, .18);
+  font-size: 12px; font-weight: 800; letter-spacing: .09em; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, -100%) translateY(14px); transition: opacity .3s ease, transform .35s cubic-bezier(.2, .9, .3, 1.2);
+}
+.chat-caption.is-on { opacity: 1; transform: translate(-50%, -100%) translateY(0); }
+.chat-caption-icon { width: 32px; height: 32px; flex: 0 0 auto; display: block; }
+.chat-caption-text { overflow: hidden; text-overflow: ellipsis; }

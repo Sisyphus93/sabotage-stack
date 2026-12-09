@@ -1,7 +1,7 @@
 // While chat votes, the three candidates hover over the tower, each a block sculpture of its sabotage's icon on a disc in its ballot
 // colour with a name plate, and each grows with its share of the votes. When the vote closes, the winner stays and the others fall away.
 import * as THREE from 'three';
-import { clamp, damp, lerp, easeOutBack, TAU } from './util.js';
+import { clamp, damp, lerp, easeOutBack } from './util.js';
 import { dwellSpin } from './icon-voxel.js';
 import { PaletteWave } from './palette-wave.js';
 

@@ -2,7 +2,7 @@
 // cinematic camera so the play field lands exactly inside the page's own stage rectangle, and dresses every moment:
 // landings, perfects, votes, sabotages, collapses, results. It never decides gameplay.
 import * as THREE from 'three';
-import { Engine, TIERS } from './engine.js';
+import { Engine } from './engine.js';
 import { FramePace } from './frame-pace.js';
 import { SceneInteraction } from './scene-interaction.js';
 import { createWorld } from './worlds.js';
@@ -19,16 +19,16 @@ import { VoteCandidates } from './candidates.js';
 import { FloorMirror } from './reflection.js';
 import { flightFor, blendSpec } from './flight.js';
 import { TitleDirector, titlePose, captionFor, TITLE_EFFECT_IDS } from './title-effects.js';
-import { normalizeTheme, paletteFor, BALLOT_COLORS, themedBlockColor } from './palette.js';
+import { normalizeTheme, BALLOT_COLORS, themedBlockColor } from './palette.js';
 import { buildIcon, ICON_IDS } from './icons3d.js';
 import { hasGlyphs, faceReady, loadFace, disposeTextCaches } from './text3d.js';
 import { releaseSnapshotRenderer } from './snapshot.js';
-import { HoverField, offsetFromPointer } from './hover.js';
+import { HoverField } from './hover.js';
 import { PatternTick, TICK_STEP } from './pattern-tick.js';
 import { Totems, totemSlot, totemHeight } from './totems.js';
 import { buildCrown, crownPose } from './crown.js';
 import { podiumEntries, podiumMetrics, revealCount, revealedFallen, headlineFor } from './podium.js';
-import { clamp, damp, lerp, smoothstep, easeInOutCubic, easeOutCubic, easeOutBack, TAU, rng, Spring } from './util.js';
+import { clamp, damp, lerp, easeInOutCubic, easeOutCubic, easeOutBack, TAU, rng, Spring } from './util.js';
 
 const BOARD_W = 360;
 const EMBLEM_SCALE = 2.2; // (the Sunset pixel pass swallows detail: the sculpture has to be big)
@@ -165,7 +165,7 @@ export class Stage {
     if (this.kit) { this.kit.dispose(); this.kit = null; }
   }
 
-  buildTheme(theme, force = false) {
+  buildTheme(theme) {
     if (this.disposed) return;
     this.releaseTheme();
     this.theme = theme; this.engine.setTheme(theme); this.palette = this.engine.palette;
@@ -206,13 +206,13 @@ export class Stage {
   }
 
   wireTower(tower, name) {
-    tower.on('land', ({ position, width, level }) => {
+    tower.on('land', ({ position, width }) => {
       const p = [position.x, position.y + 2, position.z];
       this.fx.sparks.burst({ pos: [p[0] - width / 2, p[1], p[2]], count: 4, speed: 55, spread: 1, color: DUST, size: 10, life: 0.7, gravity: 8, up: 0.2, drag: 2, alpha: 0.4, growth: 12, direction: [-1.2, 0.1, 0.4] });
       this.fx.sparks.burst({ pos: [p[0] + width / 2, p[1], p[2]], count: 4, speed: 55, spread: 1, color: DUST, size: 10, life: 0.7, gravity: 8, up: 0.2, drag: 2, alpha: 0.4, growth: 12, direction: [1.2, 0.1, 0.4] });
       if (name !== 'arena') this.rig.kick.velocity -= 70;
     });
-    tower.on('perfect', ({ position, width, level }) => {
+    tower.on('perfect', ({ position, width }) => {
       const gold = this.palette.amber; const c = new THREE.Color(gold);
       this.fx.pulses.pulse({ pos: [position.x, position.y + 1, position.z - 20], color: gold, radius: Math.max(120, width * 0.9), life: 0.8, from: 0.15, strength: 1.5 });
       this.fx.sparks.burst({ pos: [position.x, position.y + 6, position.z], count: 26, speed: 190, spread: 1, color: [c.r * 1.6, c.g * 1.6, c.b * 1.6], size: 6.5, life: 0.95, gravity: -220, up: 0.7, drag: 1.1 });
@@ -223,7 +223,7 @@ export class Stage {
       this.popups.show({ text: 'PERFECT!', position: [clamp(position.x, -90, 90), position.y + 52, 96], size: 30, depth: 9, color: gold, glow: 0.9, style: 'slam', life: 1.15, tilt: (Math.random() - 0.5) * 0.18 });
       if (!this.reduced) this.fx.confetti.burst({ pos: [position.x, position.y + 8, position.z], count: 22, speed: 230, colors: this.confettiColors(), size: 6.5, life: 2.4, cone: 0.9 });
     });
-    tower.on('impact', ({ position, width, speed }) => {
+    tower.on('impact', ({ position, speed }) => {
       if (speed > 90) { this.fx.dust([position.x, position.y + 4, position.z], 5); if (speed > 280) this.rig.kick.velocity -= 20; }
     });
     tower.on('collapse', ({ top }) => {
@@ -300,7 +300,6 @@ export class Stage {
 
   // -------------------------------------------------------------------------------------------------------------------
   pickMode(view) {
-    const g = view.game;
     switch (view.screen) {
       case 'title': return 'hero';
       case 'room': case 'lobby': return 'lobby';
@@ -389,7 +388,7 @@ export class Stage {
   activeTowers() { return this.mode === 'arena' || this.mode === 'celebrate' ? this.arena : this.towerList; }
   allTowers() { return [...this.towerList, ...this.arena]; }
 
-  enterMode(mode, view) {
+  enterMode(mode) {
     const previous = this.mode; this.mode = mode; this.modeTime = 0;
     const flies = Boolean(previous) && !this.reduced && Boolean(this.camSpec);
     // a flight through the world takes the place of the old dip to white; without one (first frame, Reduced Motion) the picture still fades
@@ -581,7 +580,7 @@ export class Stage {
   // the icon as a block sculpture made from the page's own artwork (the toy model while the artwork is still being read)
   makeEmblem(id) { return this.voxel.build(id) || buildIcon(id, this.theme); }
 
-  announceEffect(effect, view) {
+  announceEffect(effect) {
     const sab = this.sabotages[effect.id]; if (!sab) return;
     const name = sab.name.toUpperCase(); const top = this.rig.focusY;
     // the name slams in above the tower in blocks, holds, and shatters
@@ -660,7 +659,7 @@ export class Stage {
     const placed = Math.max(0, count - 1);
     if (this.heightShown !== placed) { this.heightShown = placed; this.bricks.show({ key: 'height', text: String(placed), position: [DIGITS_X, 0, 62], cap: 92, colors: ['#2F8478'], rows: 14, style: 'hold', baseline: true, shatterOld: false, reduced: this.reduced }); if (placed > 0 && !this.reduced) this.fx.dust([DIGITS_X, 6, 70], 4); }
     // while chat votes, the three candidates hover over the tower and grow with their share
-    { const vote = ballot && g.vote; const remote = Boolean(view.mp.active && g.multiplayer);
+    { const vote = ballot && g.vote;
       const mine = vote ? vote.options.indexOf(view.ballot.pick) : -1;
       this.candidates.update(dt, this.time, { options: vote ? vote.options.slice(0, 3) : null, fractions: ballot ? ballot.fractions : null, y: Math.max(176, (count + 1) * 22 + 132), you: mine, winner: effectId, reduced: this.reduced, away: this.badge ? this.badge.icon.position : tmpTitle.set(EMBLEM_X, this.rig.focusY + 30, 70), faceYaw: this.facing, hover: this.voteHover }); }
     // post: each sabotage has a feel
@@ -712,7 +711,7 @@ export class Stage {
   // the winning sabotage's emblem keeps a pool of light of its own, so it is still seen under its own veil
   emblemLight() { const b = this.badge; if (!b) return null; return this.spotWorld(b.disc.position, 52 * Math.max(0.05, b.pop || 1), [0, 0, 1, 1]); }
 
-  updateWorld(dt, focusY, altitude, view, tower) {
+  updateWorld(dt, focusY, altitude) {
     this.world.update({ time: this.time, dt, focusY, altitude, dim: 1, camera: this.camera, shadowFocus: { x: 0, y: focusY }, fogDist: this.camDist || 1000, tick: this.patternSeconds() });
   }
 
@@ -868,7 +867,7 @@ export class Stage {
 
   // Everything that makes the home scene answer a pointer resting on it (hover.js says how much): a warm light that follows it,
   // a trail of sparkles when it moves, ripples on the floor, the crowd turning to watch and cheering when it arrives.
-  hoverLife(dt, frame, anchor, yaw, rect) {
+  hoverLife(dt, frame) {
     const hover = this.hover; const e = hover.energy; const reduced = this.reduced; const light = this.cursorLight; const crowd = this.world.crowd;
     const forward = this.tmpForward;
     if (e > 0.003 && forward) {
@@ -980,7 +979,7 @@ export class Stage {
     }
     label.mesh.visible = true;
     if (label.text !== text) {
-      label.text = text; const ctx = label.canvas.getContext('2d'); ctx.clearRect(0, 0, 256, 96); const p = this.palette;
+      label.text = text; const ctx = label.canvas.getContext('2d'); ctx.clearRect(0, 0, 256, 96);
       ctx.fillStyle = this.theme === 'paper' ? 'rgba(244,237,223,0.92)' : 'rgba(6,10,36,0.9)';
       if (this.theme === 'sunset') ctx.fillRect(4, 4, 248, 88); else { ctx.beginPath(); ctx.roundRect(4, 4, 248, 88, 22); ctx.fill(); }
       ctx.strokeStyle = themedBlockColor(this.theme, player.color || '#E3A33B'); ctx.lineWidth = 6; ctx.stroke();
@@ -1123,7 +1122,6 @@ export class Stage {
     const blocks = [view.Core.makeBase()];
     players.forEach((p, i) => { const w = Math.max(60, 190 - i * 18); const c = (360 - w) / 2 + ((i % 2) ? 8 : -8); blocks.push({ left: c, right: c + w, level: i + 1, color: p.color || '#E3A33B', perfect: false, placer: p.name || 'Player' }); });
     tower.sync({ id: `lobby:${view.mp.code}`, blocks, fallen: [], moving: null, effect: null, helpers: view.Core, phase: 'lobby', collapsed: false, reduced: this.reduced, teamPlacers: true }, dt, this.time);
-    const rect = this.rectOf(document.querySelector('#room-screen .room-lobby-layout'), { x: 0, y: 0, w: this.engine.cssWidth, h: this.engine.cssHeight });
     const W = this.engine.cssWidth; const H = this.engine.cssHeight; const [px, py] = this.parallax(1.3);
     const free = W >= 900 ? { x: W * 0.36, y: 60, w: W * 0.62, h: H - 80 } : { x: 8, y: 54, w: W - 16, h: H * 0.5 };
     // on a desktop the cards cover the upper two thirds, so the stage (tower, totems and their name plates) sits in the band under them

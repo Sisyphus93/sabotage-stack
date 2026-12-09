@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" id="theme-color-meta" content="#F4EDDF">
+  <title>Sabotage Stack — Stack the blocks. Chat ruins your life.</title>
+  <script>/* Apply a saved theme before first paint so there is no flash of the wrong theme. */
+  try { var savedTheme = window.localStorage && window.localStorage.getItem('sabotage-stack-theme-v1'); if (savedTheme === 'sunset' || savedTheme === 'primetime') document.documentElement.dataset.theme = savedTheme; } catch (_) { /* storage unavailable: Paper (default) applies */ }</script>
+  <style>
+/* FONT-FACES:START */
+@font-face { font-family: "Fraunces"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("/public/fonts/fraunces-7234ed860a9cc830.woff2") format("woff2"); }
+@font-face { font-family: "Caveat"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("/public/fonts/caveat-891951df5e8b5b0f.woff2") format("woff2"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 400 700; font-display: swap; src: url("/public/fonts/dm-sans-9fea608a947e6702.woff2") format("woff2"); }
+/* Pixel fonts for the Sunset Stack ’94 theme (SIL OFL 1.1; latin subsets). */
+@font-face { font-family: "Press Start 2P"; font-style: normal; font-weight: 400; font-display: swap; src: url("/public/fonts/press-start-2p-afec86997fdaf54a.woff2") format("woff2"); }
+@font-face { font-family: "VT323"; font-style: normal; font-weight: 400; font-display: swap; src: url("/public/fonts/vt323-8ddbebcc10481541.woff2") format("woff2"); }
+/* Game-show fonts for the Prime Time theme (SIL OFL 1.1; latin subsets). */
+@font-face { font-family: "Alfa Slab One"; font-style: normal; font-weight: 400; font-display: swap; src: url("/public/fonts/alfa-slab-one-48a110c7fda81f99.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 500; font-display: swap; src: url("/public/fonts/barlow-condensed-500-460f141ec8f6c9a1.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 700; font-display: swap; src: url("/public/fonts/barlow-condensed-700-3787a5a419171630.woff2") format("woff2"); }
+/* FONT-FACES:END */
+/* CLIENT_CSS */
+</style>
+</head>
+<body>
+  <svg class="sabotage-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="sabotage-symbol-empty" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 22.5h18v5H7z" fill="#2F8478"/><path d="M9 16.5h14v5H9z" fill="#E3A33B"/><path d="M11 10.5h10v5H11z" fill="#7FA6BD"/>
+        <path d="M4 29h24M11 13h10M9 19h14M7 25h18"/><path d="m5 7 2 2 4-5" stroke="#2F8478" stroke-width="2"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-turbo" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16.4 4.2C11.7 7 9 12.4 8.8 18l5.1 5.1c5.7-.3 11-3.3 13.8-8.7L16.4 4.2Z" fill="#E3A33B"/>
+        <path d="M17.7 9.1a3 3 0 1 0 4.2 4.2 3 3 0 0 0-4.2-4.2Z" fill="#F4EDDF"/>
+        <path d="m12.6 20.6-4.2 5.1-3-.2 3.1-6.5m10.2 4.1 4.7 3.7 2.5-.5-4-6.1" fill="#D5472F"/>
+        <path d="M8.2 13.9 4 16m3 2.7-4.4 2.5m8.2 3.9c-.8 1.3-.9 2.5-.6 3.7 1.4-.8 2.4-1.7 3-2.8" stroke="#2F8478"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-crumble" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 5h18v18l-5-1-3 5-4-3-6 1z" fill="#E7DCC5"/><path d="m8 11 5 1 2-4m1 12-2-3 4-2 2-5" stroke="#D5472F" stroke-width="2"/>
+        <path d="m23 24 3 2m-8 2 2 1m7-7 2 1" fill="#E3A33B" stroke="#E3A33B" stroke-width="2.5"/>
+        <path d="M5 28h9" stroke="#2F8478"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-slowmo" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="10.5" cy="18" r="7.2" fill="#E7DCC5"/><path d="M8 5h5m-2.5 0v5m0 8-2.5-2m2.5 2 3 1.5" stroke="#2F8478"/>
+        <path d="M18 11h9l-3-3m3 3-3 3" stroke="#7FA6BD"/><path d="m21 18 4-1-2 4h3l-6 7 1-5h-3z" fill="#E3A33B"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-magnet" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 5v11a8 8 0 0 0 16 0V5h-5v11a3 3 0 0 1-6 0V5z" fill="#D5472F"/>
+        <path d="M8 5h5v6H8z" fill="#7FA6BD"/><path d="M19 5h5v6h-5z" fill="#E3A33B"/>
+        <path d="M5 11c-2 3-2 7 0 10m22-10c2 3 2 7 0 10" stroke="#2F8478"/>
+        <path d="m4 15 1.5 2L4 19m24-4-1.5 2L28 19" stroke="#2F8478"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-drunk" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m10 7 15 3-3 16-15-3z" fill="#7FA6BD"/><path d="m10 7 7 1.4-3 16-7-1.4z" fill="#E7DCC5"/>
+        <circle cx="12" cy="13" r="1.15" fill="#2A2520"/><circle cx="19.5" cy="14.5" r="1.15" fill="#2A2520"/><circle cx="11" cy="19.5" r="1.15" fill="#2A2520"/><circle cx="18.5" cy="21" r="1.15" fill="#2A2520"/>
+        <path d="M5 9c-2 2-2 4 0 5s2 3 0 5m20-14 1-2 1 2 2 1-2 1-1 2-1-2-2-1z" stroke="#D5472F"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-spotlight" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 5h14l-2 7H11z" fill="#E3A33B"/><path d="m11 12-7 15h24l-7-15z" fill="#E3A33B" fill-opacity=".24" stroke="#7FA6BD"/>
+        <path d="M14 5V3m4 2V2m4 3 1-2" stroke="#D5472F"/><circle cx="16" cy="20" r="2.2" fill="#2F8478"/>
+        <path d="m16 16 .7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7z" fill="#F4EDDF" stroke="#2F8478" stroke-width="1.1"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-zoom" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="13" cy="13" r="8.3" fill="#7FA6BD" fill-opacity=".45"/><circle cx="13" cy="13" r="5.3" fill="#F4EDDF" stroke="#2F8478"/>
+        <path d="M19 19 27 27" stroke="#D5472F" stroke-width="3"/><path d="M13 9v8m-4-4h8" stroke="#E3A33B" stroke-width="2"/>
+        <path d="m6 4 1 2 2 1-2 1-1 2-1-2-2-1 2-1z" fill="#E3A33B" stroke="#E3A33B"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-double" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3.5" y="8" width="11" height="16" rx="2" fill="#E3A33B"/><rect x="17.5" y="8" width="11" height="16" rx="2" fill="#7FA6BD"/>
+        <path d="M6 11h6m-6 3h6m8-3h6m-6 3h6" stroke="#F4EDDF" stroke-width="1.2"/>
+        <path d="m21 17-2 3 3 1-2 2" stroke="#D5472F" stroke-width="2"/><path d="M14.5 27h3" stroke="#2F8478" stroke-dasharray="1.5 2"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-accordion" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="10" width="6" height="13" rx="1.5" fill="#2F8478"/><path d="M9 9h14v15H9z" fill="#E3A33B"/>
+        <path d="m12 10 2 13m2-14v15m2-15v15m2-14-1 13" stroke="#F4EDDF" stroke-width="1.3"/>
+        <rect x="23" y="7" width="6" height="19" rx="1.5" fill="#D5472F"/><circle cx="26" cy="12" r=".8" fill="#F4EDDF"/><circle cx="26" cy="16" r=".8" fill="#F4EDDF"/><circle cx="26" cy="20" r=".8" fill="#F4EDDF"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-rollercoaster" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 25c4 0 4-11 9-11s4 11 9 11 4-11 8-11" stroke="#2F8478" stroke-width="2.2"/><path d="M3 28h26" stroke="#7FA6BD"/>
+        <rect x="10" y="5" width="10" height="6" rx="1.5" fill="#E3A33B"/><path d="M12 6v3m6-3v3" stroke="#F4EDDF"/>
+        <circle cx="12" cy="12" r="1.2" fill="#D5472F"/><circle cx="18" cy="12" r="1.2" fill="#D5472F"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-peekaboo" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 16c4-6 8-9 13-9s9 3 13 9c-4 6-8 9-13 9S7 22 3 16Z" fill="#E7DCC5"/>
+        <circle cx="16" cy="16" r="5" fill="#7FA6BD"/><circle cx="16" cy="16" r="2.2" fill="#2A2520"/><circle cx="17" cy="15" r=".8" fill="#F4EDDF" stroke="none"/>
+        <path d="M4 14c4-5 8-7 12-7 5 0 9 3 12 8" stroke="#E3A33B" stroke-width="2.2"/>
+        <path d="m6 7-1-2m6-1V2m10 3 1-2m4 5 2-1" stroke="#2F8478"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-earthquake" viewBox="0 0 32 32">
+      <path d="M3 25h8l3-5 4 9 3-4h8M5 18l-3-3 3-3M27 12l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M9 6h14v5H9zM8 12h14v5H8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="sabotage-symbol-pisa" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m11 4 15 3-4 20-15-3z" fill="#E7DCC5"/><path d="m9 9 14 3m-15 2 13 3m-14 2 12 3" stroke="#D5472F"/>
+        <path d="m13 7 1-2 8 1.5m-10 7.2 2.2.5-.4 2.3m-3.2 2.1 2.2.5-.4 2.3" stroke="#2F8478"/>
+        <path d="M4 28h24"/><path d="m7 25 2-2 2 2m12 0 2-2 2 2" fill="#E3A33B" stroke="#E3A33B"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-superglue" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 4h4v4h-4z" fill="#2F8478"/><path d="M10 8h12v11c0 3-2 5-6 5s-6-2-6-5z" fill="#E3A33B"/>
+        <path d="M13 12h6m-5 4h4" stroke="#F4EDDF" stroke-width="1.3"/><path d="M16 24v3c0 2 3 2 3 0v-1" fill="#7FA6BD" stroke="#7FA6BD"/>
+        <path d="M7 29h18"/><path d="M8 26h5v3H8z" fill="#7FA6BD"/><path d="m22 27 2-2 2 2" stroke="#D5472F"/>
+      </g>
+    </symbol>
+
+    <symbol id="sabotage-symbol-portal" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 27V9a3 3 0 0 1 3-3h4v21H8a3 3 0 0 1-3-3Z" fill="#2F8478" fill-opacity=".3" stroke="#2F8478" stroke-width="2"/>
+        <path d="M20 27V6h4a3 3 0 0 1 3 3v15a3 3 0 0 1-3 3z" fill="#7FA6BD" fill-opacity=".3" stroke="#7FA6BD" stroke-width="2"/>
+        <path d="M8 11h4m-4 5h4m-4 5h4M20 10h4m-4 5h4m-4 5h4" stroke="#E3A33B"/>
+        <path d="M13 12h6v8h-6z" fill="#E3A33B"/><path d="M15 14h2v4h-2z" fill="#F4EDDF" stroke="none"/>
+        <path d="m13 24-3 2 3 2m6-16 3-2-3-2" stroke="#D5472F" stroke-width="2"/>
+      </g>
+    </symbol>
+    <symbol id="sabotage-symbol-calipers" viewBox="0 0 32 32">
+      <g fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M7 4v23m18-23v23" stroke="#E3A33B" stroke-width="2.2"/>
+        <path d="M7 10h7m11 0h-7M7 21h7m11 0h-7" stroke="#2F8478" stroke-width="2"/>
+        <path d="M11 13h10v6H11z" fill="#7FA6BD"/><path d="M13 15h6m-6 2h4" stroke="#F4EDDF"/>
+        <path d="M5 7h4m14 0h4M5 25h4m14 0h4" stroke="#D5472F"/>
+        <circle cx="7" cy="5" r="1.5" fill="#E3A33B"/><circle cx="25" cy="5" r="1.5" fill="#E3A33B"/>
+      </g>
+    </symbol>
+  </svg>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand" role="group" aria-label="Sabotage Stack">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M4 17h16v3H4zM6 12h12v3H6zM8 7h8v3H8zM10 2h4v3h-4z" fill="currentColor"/><path d="m18 5 2-2m-1 5 3-1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </span>
+        <span class="brand-word">Sabotage Stack</span>
+      </div>
+      <div class="top-tools">
+        <div class="top-meta"><span class="live-dot" aria-hidden="true"></span><span id="connection-mode-label">Offline solo</span></div>
+        <label class="theme-picker"><span class="theme-picker-label" aria-hidden="true">Theme</span><select id="theme-select" class="theme-select" aria-label="Colour theme"><option value="paper">Paper (default)</option><option value="sunset">Sunset Stack ’94</option><option value="primetime">Prime Time</option></select></label>
+        <label class="theme-picker"><span class="theme-picker-label" aria-hidden="true">Motion</span><select id="motion-select" class="theme-select motion-select" aria-label="Motion preference" aria-describedby="motion-help"><option value="system">System</option><option value="full">Full</option><option value="reduced">Reduced</option></select></label>
+        <span id="motion-help" class="sr-only">Reduced motion limits animation and excludes five sabotages from votes. System follows your device preference; Full overrides it for game motion, while device-level reduced CSS remains respected. In a room, one reduced-motion preference reduces the room.</span>
+        <button id="sound-toggle" class="button sound-toggle" type="button" aria-pressed="false" aria-label="Sound off. Activate for quiet synthesized music and sound effects." aria-describedby="sound-status">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4H4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M16 9.2c1.2 1.4 1.2 4.2 0 5.6M18.5 6.8c2.3 2.8 2.3 7.6 0 10.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span id="sound-label">Sound off</span>
+        </button>
+        <span id="sound-status" class="sr-only" role="status" aria-live="polite">Sound is off. Activate the button to hear quiet synthesized music and sound effects.</span>
+      </div>
+    </header>
+
+    <main>
+      <section id="title-screen" class="screen is-active" aria-labelledby="title-heading">
+        <div class="home-grid">
+          <div class="home-copy">
+            <div class="status-kicker"><span class="live-dot" aria-hidden="true"></span> A tiny tower. A very loud chat.</div>
+            <h1 id="title-heading">STACK THE BLOCKS.<span>CHAT RUINS YOUR LIFE.</span></h1>
+            <p class="hero-description">One moving block. One very small window for a perfect drop. Every few seconds, <strong>chat gets a vote</strong> on how badly to mess with your timing.</p>
+            <div class="primary-row">
+              <button id="start-button" class="button button-primary" type="button">Play solo <span class="arrow" aria-hidden="true">↗</span></button>
+              <button id="how-button" class="button button-secondary" type="button">How to play</button>
+              <button id="dev-mode-button" class="button" type="button" aria-label="Open practice to try any sabotage">Practice <span class="soon">Try any sabotage</span></button>
+            </div>
+            <div class="solo-assist-setting">
+              <label for="solo-auto-drop-select">Solo auto-drop</label>
+              <select id="solo-auto-drop-select" class="solo-assist-select" aria-describedby="solo-auto-drop-help">
+                <option value="3.5">3.5 s · Standard</option>
+                <option value="10">10 s · Assisted</option>
+                <option value="off">Off · Assisted</option>
+              </select>
+            </div>
+            <p id="solo-auto-drop-help" class="solo-assist-help" aria-live="polite">Standard timing. The timer pauses for the first 2 seconds of each vote.</p>
+            <button class="button position-audio-toggle" type="button" aria-pressed="false" aria-describedby="position-audio-help">Position tone off</button>
+            <p id="position-audio-help" class="room-hint">Optional position tone requires Sound on. Lower pitch means left of the tower centre; higher pitch means right. A 440 Hz pitch indicates alignment. The tone may reveal hidden movers.</p>
+            <div class="mode-row" role="group" aria-label="Game modes">
+              <span class="mode-pill"><span class="live-dot" aria-hidden="true"></span> Single Player</span>
+              <button id="teamwork-button" class="mode-pill" type="button" data-host-mode="teamwork" aria-label="Host a Teamwork game" aria-describedby="multiplayer-setup-help">Teamwork <span class="soon">Host a room</span></button>
+              <button id="competitive-button" class="mode-pill" type="button" data-host-mode="competitive" aria-label="Host a Competitive game" aria-describedby="multiplayer-setup-help">Competitive <span class="soon">Host a room</span></button>
+              <button id="join-game-button" class="mode-pill" type="button" aria-label="Join a multiplayer game">Join Game <span class="soon">Room code</span></button>
+              </div>
+            <p id="multiplayer-setup-help" class="room-hint">Multiplayer: one non-playing host screen plus 2–6 players, each joining from a separate browser tab or device.</p>
+            <p id="multiplayer-status" class="room-status" role="status" aria-live="polite"></p>
+            <div id="host-connection-actions" class="room-actions" hidden><button class="button" type="button" data-connection-retry>Retry</button><button class="button" type="button" data-connection-solo>Play solo</button></div>
+          </div>
+          <aside class="home-aside" aria-label="Game preview">
+            <div class="preview-card">
+              <div class="preview-heading"><span>Tonight's architecture</span><span>Very stable*</span></div>
+              <div class="mini-stage" aria-hidden="true">
+                <div class="mini-stack">
+                  <span class="mini-block"></span><span class="mini-block"></span><span class="mini-block"></span><span class="mini-block"></span><span class="mini-block"></span><span class="mini-block"></span><span class="mini-block"></span>
+                  <span class="mini-mover"></span>
+                </div>
+              </div>
+              <div class="mini-caption">*Chat has entered the room</div>
+              <div class="preview-note">Session best: <strong id="title-best" class="session-best">0</strong></div>
+            </div>
+          </aside>
+        </div>
+        <div class="home-bottom">
+          <span>Controls: <strong>Space</strong>, tap the tower, or use the Drop button.</span>
+          <span>Session best: <strong id="title-best-mobile" class="session-best">0</strong></span>
+        </div>
+      </section>
+
+      <section id="room-screen" class="screen" aria-labelledby="room-heading" aria-hidden="true">
+        <div class="screen-heading">
+          <div><div id="room-mode-label" class="eyebrow">Multiplayer lobby</div><h2 id="room-heading" role="heading" aria-level="1">Room's getting busy.</h2></div>
+          <div class="heading-actions"><span class="game-live"><span class="live-dot" aria-hidden="true"></span><span id="room-connection-status">Connected</span></span></div>
+        </div>
+        <div class="room-lobby-layout">
+          <section class="side-card room-code-card" aria-label="Room details">
+            <div class="eyebrow">Share this four-letter code</div>
+            <div id="room-code-display" class="room-code-display">----</div>
+            <button id="copy-room-link" class="button button-secondary" type="button">Copy invite link</button>
+            <p id="room-invite-hint" class="room-hint">Open this page on a phone, choose Join Game, then enter the code.</p>
+          </section>
+          <section class="side-card room-player-card" aria-labelledby="room-players-heading">
+            <div class="card-heading"><span class="eyebrow">Players</span><span id="room-player-count" class="timer-label">0 / 6</span></div>
+            <h3 id="room-players-heading">The crew</h3>
+            <ul id="room-player-list" class="room-player-list"></ul>
+            <p id="room-motion-status" class="room-hint" hidden>Reduced motion room: five motion-heavy sabotages are excluded from votes.</p>
+            <p id="room-lobby-status" class="room-status" role="status" aria-live="polite">Waiting for players to join.</p>
+            <div class="room-actions">
+              <button id="room-start-button" class="button button-primary" type="button" disabled>Start round</button>
+              <button id="room-return-button" class="button button-primary" type="button" hidden>Back to round</button>
+              <button id="room-rematch-button" class="button button-primary" type="button" hidden>Rematch</button>
+              <button id="room-leave-button" class="button" type="button">Leave room</button>
+              <button id="room-close-button" class="button" type="button">Close room</button>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section id="game-screen" class="screen" aria-labelledby="game-heading" aria-hidden="true">
+        <div class="screen-heading">
+          <div><div id="game-mode-kicker" class="eyebrow">Single player</div><h2 id="game-heading" role="heading" aria-level="1">Make it stack.</h2></div>
+          <div class="heading-actions"><span class="game-live"><span class="live-dot" aria-hidden="true"></span><span id="round-status">Round live</span></span><button id="solo-pause-button" class="button" type="button" hidden>Pause</button><button id="menu-button" class="button" type="button" aria-label="Return to menu">Menu</button></div>
+        </div>
+        <div class="game-layout">
+          <section class="play-card" aria-label="Stacking game">
+            <div id="game-stage" class="game-stage">
+              <div id="game-canvas" tabindex="0" role="button" aria-label="Stacking game. Press Space to drop the moving block." aria-keyshortcuts="Space"></div>
+              <div class="canvas-hud" aria-hidden="false">
+                <div class="height-chip" role="group" aria-label="Blocks placed">
+                  <span>HEIGHT</span><strong id="height-display">0</strong>
+                </div>
+                <div id="motion-chip" class="motion-chip">140 px/s</div>
+                <svg id="auto-drop-ring" class="auto-drop-ring" viewBox="0 0 28 28" aria-hidden="true">
+                  <circle class="auto-drop-track" cx="14" cy="14" r="11"></circle>
+                  <circle class="auto-drop-left" cx="14" cy="14" r="11" pathLength="1" transform="rotate(-90 14 14)"></circle>
+                </svg>
+                <div id="canvas-toast" class="canvas-message" aria-hidden="true"></div>
+                <div id="perfect-banner" class="canvas-message" aria-hidden="true">PERFECT!</div>
+                <div id="stage-vote-strip" class="stage-vote-strip" role="group" aria-label="Chat vote options" hidden>
+                  <button class="stage-vote-chip" data-option-index="0" type="button" disabled aria-label="Option 1">
+                    <svg class="stage-vote-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><use class="stage-vote-icon-use" href="#sabotage-symbol-empty"></use></svg><span class="stage-vote-name">Waiting</span><span class="stage-vote-count">0</span>
+                  </button>
+                  <button class="stage-vote-chip" data-option-index="1" type="button" disabled aria-label="Option 2">
+                    <svg class="stage-vote-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><use class="stage-vote-icon-use" href="#sabotage-symbol-empty"></use></svg><span class="stage-vote-name">Waiting</span><span class="stage-vote-count">0</span>
+                  </button>
+                  <button class="stage-vote-chip" data-option-index="2" type="button" disabled aria-label="Option 3">
+                    <svg class="stage-vote-icon" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><use class="stage-vote-icon-use" href="#sabotage-symbol-empty"></use></svg><span class="stage-vote-name">Waiting</span><span class="stage-vote-count">0</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div id="canvas-hint" class="canvas-hint">Tap anywhere to drop</div>
+            <div id="control-row" class="control-row">
+              <button id="drop-button" class="drop-button" type="button"><span id="drop-label">DROP</span><kbd id="drop-key">SPACE</kbd></button>
+              <div id="control-help" class="control-help">One press, one drop.<br>Keep stacking during votes.</div>
+            </div>
+            <button class="button position-audio-toggle" type="button" aria-pressed="false" aria-describedby="position-audio-game-help">Position tone off</button>
+            <span id="position-audio-game-help" class="sr-only">Requires Sound on. Lower pitch is left of the tower centre; higher pitch is right. A 440 Hz pitch indicates alignment and may reveal hidden movers.</span>
+          </section>
+
+          <aside class="side-stack" aria-label="Live game information">
+            <div id="chat-flavor-pop" class="chat-flavor-pop" aria-hidden="true"></div>
+            <section id="dev-panel" class="side-card dev-panel" aria-labelledby="dev-panel-title" hidden>
+              <div class="card-heading"><span class="eyebrow">Practice</span><span class="timer-label">OFFLINE</span></div>
+              <h3 id="dev-panel-title">Choose a sabotage.</h3>
+              <p id="dev-panel-description" class="dev-panel-description">Try effects without votes or saved scores. Motion effects respect your reduced-motion setting.</p>
+              <p id="dev-effect-description" class="dev-effect-description">Choose an effect to see its mechanic and preview.</p>
+              <div id="dev-effects" class="dev-effect-groups" role="group" aria-label="Choose Normal mode or a sabotage to preview"></div>
+              <div class="dev-actions">
+                <button id="dev-reset-button" class="button" type="button">Reset sample</button>
+                <button id="dev-drop-button" class="button button-primary" type="button">Simulate drop</button>
+              </div>
+              <p id="dev-feedback" class="dev-feedback" role="status" aria-live="polite">Choose any sabotage to preview it immediately.</p>
+            </section>
+            <section id="multiplayer-card" class="side-card multiplayer-card" aria-label="Multiplayer round" hidden>
+              <div class="card-heading"><span id="multiplayer-mode-label" class="eyebrow">Room</span><span id="multiplayer-room-code" class="timer-label">----</span></div>
+              <h3 id="multiplayer-turn-heading">Your turn</h3>
+              <p id="multiplayer-turn-status" class="vote-title">Waiting for the round to start.</p>
+              <p id="multiplayer-motion-status" class="room-hint" hidden>Reduced motion room: five motion-heavy sabotages are excluded from votes.</p>
+              <p id="multiplayer-host-status" class="room-status" role="status" aria-live="polite" hidden></p>
+              <p id="multiplayer-sabotage-announcement" class="mp-sabotage-announcement" role="status" aria-live="polite" hidden></p>
+              <div class="turn-timer-row"><span id="multiplayer-turn-timer-label">Turn timer</span><strong id="multiplayer-turn-timer">—</strong></div>
+              <button id="team-skip-button" class="button" type="button" hidden>Skip current turn</button>
+              <button id="team-ready-button" class="button button-primary" type="button" hidden>I’m ready to play</button>
+              <ul id="multiplayer-player-list" class="room-player-list compact-player-list"></ul>
+            </section>
+            <section id="vote-card" class="side-card vote-card" aria-labelledby="vote-heading">
+              <div class="card-heading"><span class="eyebrow">Chat picks</span><span id="vote-countdown" class="timer-label">First vote in 8s</span></div>
+              <h3 id="vote-heading">What should chat mess with?</h3>
+              <p id="vote-subtitle" class="vote-title">Pick a sabotage when voting opens.</p>
+              <div class="vote-options" id="vote-options">
+                <button class="vote-option" data-option-index="0" type="button" disabled aria-label="Option 1">
+                  <span class="vote-line"><span class="vote-key" aria-hidden="true">1</span><span class="vote-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><use class="vote-icon-use" href="#sabotage-symbol-empty"></use></svg></span><span class="vote-name">Waiting for vote</span><span class="vote-count">0</span></span><span class="vote-description"></span><span class="vote-pick" hidden>Your pick ×4</span><span class="vote-track" aria-hidden="true"><span class="vote-fill"></span></span>
+                </button>
+                <button class="vote-option" data-option-index="1" type="button" disabled aria-label="Option 2">
+                  <span class="vote-line"><span class="vote-key" aria-hidden="true">2</span><span class="vote-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><use class="vote-icon-use" href="#sabotage-symbol-empty"></use></svg></span><span class="vote-name">Waiting for vote</span><span class="vote-count">0</span></span><span class="vote-description"></span><span class="vote-pick" hidden>Your pick ×4</span><span class="vote-track" aria-hidden="true"><span class="vote-fill"></span></span>
+                </button>
+                <button class="vote-option" data-option-index="2" type="button" disabled aria-label="Option 3">
+                  <span class="vote-line"><span class="vote-key" aria-hidden="true">3</span><span class="vote-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><use class="vote-icon-use" href="#sabotage-symbol-empty"></use></svg></span><span class="vote-name">Waiting for vote</span><span class="vote-count">0</span></span><span class="vote-description"></span><span class="vote-pick" hidden>Your pick ×4</span><span class="vote-track" aria-hidden="true"><span class="vote-fill"></span></span>
+                </button>
+              </div>
+              <div class="vote-footer"><span id="vote-state-label">Vote opens in 8 seconds</span><span class="vote-progress" aria-hidden="true"><span id="vote-progress-fill"></span></span></div>
+              <p id="vote-help" class="vote-help">Click a choice or press 1, 2, or 3. One choice per person; in Solo your choice carries four chat votes. Change it any time.</p>
+            </section>
+            <section id="stats-card" class="side-card" aria-labelledby="stats-heading">
+              <div class="card-heading"><span class="eyebrow">Live stats</span><span class="eyebrow">Best <span id="best-inline">0</span></span></div>
+              <h3 id="stats-heading">One block at a time.</h3>
+              <div class="stats-grid">
+                <div class="stat-box"><span>Height</span><strong id="stat-height">0</strong></div>
+                <div class="stat-box"><span>Perfects</span><strong id="stat-perfects">0</strong></div>
+                <div class="stat-box"><span>Speed</span><strong id="stat-speed">140</strong></div>
+              </div>
+            </section>
+            <section id="effect-card" class="side-card effect-card" aria-labelledby="effect-label">
+              <div class="card-heading"><span id="effect-label" class="eyebrow">Chat's latest move</span><span id="effect-time" class="timer-label">Ready</span></div>
+              <div class="effect-headline">
+                <span id="effect-icon" class="effect-icon" aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><use id="effect-icon-use" href="#sabotage-symbol-empty"></use></svg></span>
+                <div class="effect-copy">
+                  <div id="effect-name" class="effect-name">No sabotage active</div>
+                  <p id="effect-caption" class="effect-caption">First vote at 8s, then every 10s (7s from height 25). Keep stacking.</p>
+                </div>
+              </div>
+              <div class="effect-meter" aria-hidden="true"><span id="effect-meter-fill"></span></div>
+            </section>
+          </aside>
+        </div>
+      </section>
+
+      <section id="results-screen" class="screen" aria-labelledby="results-heading" aria-hidden="true">
+        <div class="screen-heading">
+          <div><div class="eyebrow">Run complete · single player</div><h2 id="results-heading" role="heading" aria-level="1">A tower of ambition.</h2></div>
+          <div class="heading-actions"><span class="game-live"><span class="live-dot" aria-hidden="true"></span>Results</span></div>
+        </div>
+        <p id="results-host-status" class="room-status" role="status" aria-live="polite" hidden></p>
+        <div id="multiplayer-results" class="multiplayer-results" hidden></div>
+        <div id="solo-result-layout" class="result-layout">
+          <div class="results-frame">
+            <div id="results-canvas" role="img" aria-label="Final tower results"></div>
+          </div>
+          <section class="result-info" aria-label="Run summary">
+            <div class="eyebrow">Final height</div>
+            <h2 id="result-title">Chat got you.</h2>
+            <p id="result-subtitle" class="result-subtitle">The tower had a good run. The floor had a better one.</p>
+            <div class="score-row">
+              <div class="score-tile"><span>Blocks stacked</span><strong id="result-score">0</strong></div>
+              <div class="score-tile"><span>Session best</span><strong id="result-best">0</strong></div>
+            </div>
+            <div class="result-detail"><span id="result-perfects" class="detail-pill">0 perfect drops</span><span id="result-fallen" class="detail-pill">0 fallen pieces</span><span id="result-assist-label" class="detail-pill" hidden>Assisted</span></div>
+            <p id="result-scale" class="result-scale">Full-size block geometry.</p>
+            <div class="result-actions">
+              <button id="again-button" class="button button-primary" type="button">Play again</button>
+              <button id="results-menu-button" class="button" type="button">Return to menu</button>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+    <footer class="footer-note">A friendly little tower. Chat may have opinions.</footer>
+  </div>
+
+  <dialog id="how-dialog" class="dialog" aria-labelledby="how-title">
+    <div class="dialog-inner">
+      <div class="dialog-header"><div><div class="eyebrow">The very short version</div><h2 id="how-title">How to play</h2></div><button id="close-how" class="icon-button" type="button" aria-label="Close how to play">×</button></div>
+      <ol class="how-steps">
+        <li><span class="step-num">1</span><span><strong>Watch the block.</strong> It slides across the top of your tower. Drop with Space, a tap on the canvas, or the Drop button. Solo auto-drop is 3.5 seconds by default; choose 10 seconds or turn it off in the title settings. The timer pauses for the first 2 seconds of each vote. 10-second and off runs are labelled Assisted.</span></li>
+        <li><span class="step-num">2</span><span><strong>Keep the overlap.</strong> The part that hangs over falls away. A small tick marks the centre of the top block. Line up the centres within 3 pixels for a perfect drop and keep your full width.</span></li>
+        <li><span class="step-num">3</span><span><strong>Survive chat.</strong> The first vote opens after 8 seconds, then every 10 seconds (7 seconds from height 25). The block keeps moving during Solo and Competitive votes; Teamwork votes happen between turns, when teammates can vote and the host breaks ties. In Teamwork, a timed-out turn is skipped without dropping; idle players can return with I’m ready to play, and the host can skip a turn. In Solo and Competitive, most sabotages last 5 seconds; Crumble, Portal Walls, Superglue, and Calipers affect up to 3 drops or 8 seconds. In Teamwork, sabotages last until the affected player lands. Portal Walls, Superglue and Calipers last for that same player’s next 3 landings; Crumble lasts for the next 3 team landings. There is no time cap. A forfeited turn does not count; later votes queue until the active sabotage ends.</span></li>
+        <li><span class="step-num">4</span><span><strong>Try again.</strong> A miss ends the run. Your best height stays for this session only.</span></li>
+      </ol>
+      <section aria-labelledby="multiplayer-how-heading">
+        <h3 id="multiplayer-how-heading">Playing together</h3>
+        <p class="room-hint">The host opens a Teamwork or Competitive room and shares its code. The host watches and controls the room rather than placing blocks; 2–6 players join from separate browser tabs or devices. At least two connected players are needed to start.</p>
+        <p class="room-hint"><strong>Teamwork:</strong> Players take turns on one shared tower. Your team score is the height plus the number of perfect drops. Players vote between turns; the host breaks tied votes.</p>
+        <p class="room-hint"><strong>Competitive:</strong> Each player builds a separate tower. After 90 seconds, the highest tower wins; equal heights tie. A player who misses finishes their own stack. The host has one changeable vote for each sabotage.</p>
+      </section>
+      <details class="sabotage-guide">
+        <summary id="sabotage-guide-summary">Meet all 16 active sabotages</summary>
+        <ul id="sabotage-list" class="sabotage-list"></ul>
+      </details>
+    </div>
+  </dialog>
+
+  <dialog id="join-dialog" class="dialog" aria-labelledby="join-title">
+    <form id="join-form" class="dialog-inner">
+      <div class="dialog-header"><div><div class="eyebrow">Phone or second screen</div><h2 id="join-title">Join the room</h2></div><button id="close-join" class="icon-button" type="button" aria-label="Close join form">×</button></div>
+      <label class="field-label" for="join-room-code">Four-letter room code</label>
+      <input id="join-room-code" class="text-field room-code-input" name="code" maxlength="4" autocomplete="off" autocapitalize="characters" required>
+      <label class="field-label" for="join-display-name">Display name</label>
+      <input id="join-display-name" class="text-field" name="name" maxlength="12" autocomplete="nickname" required>
+      <label class="room-hint"><input id="join-spectator" type="checkbox"> Watch as spectator (no playing or voting; motion preference affects only your view)</label>
+      <p id="join-status" class="room-status" role="status" aria-live="polite">Names are shown as plain text and may be shortened to 12 characters.</p>
+      <div id="join-connection-actions" class="room-actions" hidden><button class="button" type="button" data-connection-retry>Retry</button><button class="button" type="button" data-connection-solo>Play solo</button></div>
+      <div class="room-actions"><button class="button button-primary" type="submit">Join game</button><button id="cancel-join" class="button" type="button">Cancel</button></div>
+    </form>
+  </dialog>
+
+  <div id="game-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <script type="application/json" id="audio-cue-sheet">
+  [
+    {"event":"run.start","cue":"signature","pictureBeat":"A fresh tower and moving block appear"},
+    {"event":"block.land","cue":"soft-thump","pictureBeat":"A non-perfect block settles into the stack"},
+    {"event":"block.perfect","cue":"bell-triad","pictureBeat":"The perfect marker appears and the block snaps into line"},
+    {"event":"vote.open","cue":"ascending-call","pictureBeat":"The vote panel opens while the moving block keeps crossing"},
+    {"event":"sabotage.pick","cue":"paper-swish","pictureBeat":"The winning effect name and caption appear"},
+    {"event":"block.miss","cue":"low-thud","pictureBeat":"The missed piece falls and the tower collapse is shown"},
+    {"event":"music.bed","cue":"warm-chord-bed","pictureBeat":"A quiet three-note chord fades in during the live run, changes slowly, and fades out at results"},
+    {"event":"run.result","cue":"closing-motif","pictureBeat":"The final stack drawing settles on the results screen"}
+  ]
+  </script>
+
+  <script>
+  (() => {
+    'use strict';
+
+/* CLIENT_JS:head */
+    /* SHARED_CORE_START */
+    /* SHARED_CORE_END */
+/* CLIENT_JS:catalogue */
+    /* SHARED_REPLICATION_START */
+    /* SHARED_REPLICATION_END */
+/* CLIENT_JS:body */
+  })();
+  </script>
+  <script src="public/stack3d.js" defer></script>
+</body>
+</html>

@@ -15,7 +15,7 @@ const load = name => import(path.join(ROOT, 'client3d', name));
 const near = (a, b, eps = 1e-9) => Math.abs(a - b) <= eps;
 
 let boot = null;
-try { ({ boot } = require('./helpers/client-harness')); } catch (error) { boot = null; }
+try { ({ boot } = require('./helpers/client-harness')); } catch (_) { boot = null; }
 
 describe('wheel zoom (client3d/view-zoom.js)', () => {
   test('a wheel event is read in pixels whatever unit the browser reports, and one event never zooms by more than a hard flick', async () => {

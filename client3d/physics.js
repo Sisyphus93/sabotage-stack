@@ -1,7 +1,6 @@
 // A tiny rigid-box physics world: boxes tumble, bounce and settle on a height-field floor (the plinth and the ground below it).
 // Pure math with no THREE dependency, so it is unit-tested in plain Node. Units match the game board (1 unit = 1 board px).
 
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const len = a => Math.hypot(a[0], a[1], a[2]);

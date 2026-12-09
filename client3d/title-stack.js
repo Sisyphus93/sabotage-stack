@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { brickWord } from './brick-layout.js';
 import { titlePose } from './title-effects.js';
 import { themedBlockColor } from './palette.js';
-import { clamp, damp, lerp, smoothstep, rng, TAU } from './util.js';
+import { clamp, damp, smoothstep, rng, TAU } from './util.js';
 import { offsetFromPointer } from './hover.js';
 import { SCATTER, scatterTarget, springStep, quantize, asleep, FixedTick } from './brick-scatter.js';
 import { LETTER_REACTION, sampleLetters, LITTLE } from './letter-reaction.js';
@@ -28,7 +28,6 @@ export const BRICK_DEPTH = 34;
 const SLAB_T = [22, 27]; // bottom, top: thickness
 const SLAB_D = [112, 128]; // depth
 const GRAVITY = 2500;
-const CHUNKS = 14; // pieces a slab breaks into
 const WAIT = 0; const DROP = 1; const HOME = 2; const LOOSE = 3; const REST = 4; const RECALL = 5; const HIDDEN = 6;
 const STEP_BREATH = 2;
 const NO_BRICKS = new Set(); // (the empty frame: nothing to compose) // letterMoved: the whole letter (1) or just the breathing, which every brick of it shares through the letter's matrix
@@ -43,7 +42,7 @@ const BRICK_LOOK = {
 };
 
 const euler = new THREE.Euler(); const tq = new THREE.Quaternion(); const tp = new THREE.Vector3(); const ts = new THREE.Vector3(); const tm = new THREE.Matrix4(); const tv = new THREE.Vector3(); const restMat = new THREE.Matrix4(); const restTs = new THREE.Vector3();
-const ONE = new THREE.Vector3(1, 1, 1); const ZERO_SCALE = new THREE.Vector3(0, 0, 0); const IDENT = new THREE.Quaternion();
+const ZERO_SCALE = new THREE.Vector3(0, 0, 0); const IDENT = new THREE.Quaternion();
 
 // The brick material: a standard lit material plus, in the shader, an ink outline round every face of every brick (so the wall
 // reads as bricks and the slabs as slabs), a glow for the arcade theme, and the superglue sheen. All three are driven by uniforms.
@@ -147,10 +146,10 @@ export class TitleStack {
       }
     }
     // letters and their bricks
-    const letters = this.letters; let letterBase = 0;
+    const letters = this.letters;
     this.scatterActive.clear(); this.scatterChanged.clear(); this.scatterClock.reset(); this.scatterVisited.clear(); this.scatterDrawn = false; this.letterActivity = 0;
     const lay = (word, tier, baseY, cycle, letterOffset, startDelay) => {
-      word.letters.forEach((l, i) => letters.push({ ch: l.ch, tier, cx: l.cx, rows: l.rows, hop: 0, vhop: 0, rz: 0, vrz: 0, rx: 0, vrx: 0, swell: 0, waveDelay: -1, seed: R() * TAU, baseY, vis: 1, visTarget: 1, ox: 0, line: tier,
+      word.letters.forEach(l => letters.push({ ch: l.ch, tier, cx: l.cx, rows: l.rows, hop: 0, vhop: 0, rz: 0, vrz: 0, rx: 0, vrx: 0, swell: 0, waveDelay: -1, seed: R() * TAU, baseY, vis: 1, visTarget: 1, ox: 0, line: tier,
         tz: 0, tx: 0, push: 0, swellTarget: 0, breathe: 0, ripple: 0 })); // (the letter reaction: all at rest)
       const spans = new Map();
       for (const b of word.bricks) { const k = `${b.letter}:${b.row}`; const s = spans.get(k) || []; s.push(b); spans.set(k, s); }
@@ -219,7 +218,7 @@ export class TitleStack {
     if (!this.mesh) return;
     this.letterPoint = pointer && !reduced ? pointer : null; // one frame for both layers; the stage passes null while a button is held
     this.age += dt * (this.age < this.introDuration ? this.speed : 1); if (floor) this.floor = floor; if (toCamera) this.toCamera.copy(toCamera);
-    const bricks = this.bricks; const L = this.layout;
+    const L = this.layout;
     // ---- the sabotage (if any): a pose for each tier and a few knobs
     let pose = null;
     if (effect && this.complete && !this.exploded) {
@@ -234,7 +233,7 @@ export class TitleStack {
     const pb = this.poseB; const pt = this.poseT; const eb = pose ? pose.bottom : null; const et = pose ? pose.top : null;
     // the tiers' eight numbers, compared with last frame's: the world moves them (a sabotage, the intro, the idle sway), and while it does the
     // matrices keep coming. Composed here, with the idle terms, because those terms change every frame even when nothing else does.
-    const tierNow = this.tierNow || (this.tierNow = new Float64Array(8)); const tierPrev = this.tierPrev || (this.tierPrev = new Float64Array(8));
+    const tierPrev = this.tierPrev || (this.tierPrev = new Float64Array(8));
     const bottomRz = (eb ? eb.rz : 0) - rzIdle * 0.4; const topX = (et ? et.x : 0) + xIdle; const topRz = (et ? et.rz : 0) + rzIdle;
     const tierValues = [eb ? eb.x : 0, eb ? eb.y : 0, bottomRz, eb ? eb.sx : 1, topX, et ? et.y : 0, topRz, et ? et.sx : 1];
     let tierDelta = 0; for (let i = 0; i < 8; i += 1) { tierDelta = Math.max(tierDelta, Math.abs(tierValues[i] - tierPrev[i])); tierPrev[i] = tierValues[i]; } this.tierDelta = tierDelta;
@@ -262,7 +261,7 @@ export class TitleStack {
     this.updateMatrices(dt, time, pose);
   }
 
-  onEffectStart(effect) {
+  onEffectStart() {
     this.shedClock = 0; // (bricks a visitor has knocked out still come home on their own timer; the ones the sabotage shakes loose wait for it to end)
   }
   onEffectEnd() { this.rebuild(0.1); }
@@ -287,7 +286,7 @@ export class TitleStack {
     let legs = 0; const moved = this.letterMoved = this.letterMoved || new Uint8Array(n); moved.fill(0);
     for (let i = 0; i < n; i += 1) {
       const l = letters[i];
-      const w = wave ? wave(i, n) : null; const wHop = w ? w.y : 0; const wRz = w ? w.rz : 0;
+      const w = wave ? wave(i, n) : null; const wRz = w ? w.rz : 0;
       const breatheLeg = l.breathe; const rippleLeg = l.ripple;
       // asleep, in every way: no wave, no poke or sabotage spring, no lean or sink, no hop, and nothing visible of the breathing, the ripple or the push
       if ((this.letterNear[i] || 0) < 1e-3 && Math.abs(l.swellTarget) < 1e-3 && !w && l.waveDelay < 0 && l.visTarget === 1 && l.vis === 1 && l.vhop === 0 && l.vrz === 0 && l.vrx === 0 && Math.abs(l.rz) < 1e-4 && Math.abs(l.rx) < 1e-4 && Math.abs(l.hop) < 0.01 && Math.abs(l.push) * R.strength < 0.01) {
@@ -363,7 +362,7 @@ export class TitleStack {
   }
 
   updateBricks(dt, time, pose, reduced) {
-    const bricks = this.bricks; const age = this.age; const R = this.random;
+    const bricks = this.bricks; const age = this.age;
     const rainDt = dt * (age < this.introDuration + 0.5 ? this.speed : 1);
     let shedBudget = 0;
     if (pose && pose.shed > 0 && !reduced) { this.shedClock += dt * pose.shed * 18; shedBudget = Math.floor(this.shedClock); this.shedClock -= shedBudget; }
@@ -571,7 +570,7 @@ export class TitleStack {
     for (const b of this.scatterChanged) out.add(b); // (bricks the scatter let go of: back to their slot, in one compose)
     return out;
   }
-  updateMatrices(dt, time, pose) {
+  updateMatrices(_dt, _time, _pose) {
     const L = this.layout; const pb = this.poseB; const pt = this.poseT;
     tq.setFromAxisAngle(tv.set(0, 0, 1), pb.rz); tp.set(pb.x, pb.y, 0); ts.set(pb.sx, 1, 1);
     this.tierM[1].compose(tp, tq, ts);
