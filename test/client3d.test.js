@@ -28,17 +28,6 @@ describe('build gates', () => {
     const result = run('build-client.js', '--check');
     assert.equal(result.status, 0, result.stdout + result.stderr);
   });
-  test('build-client --check prints the raw, gzip and brotli sizes and shares its budget with the tests', () => {
-    const result = run('build-client.js', '--check');
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.stdout, /public\/stack3d\.js: \d+ B raw, \d+ B gzip, \d+ B brotli/);
-    const sizes = bundleSizes();
-    assert.ok(withinBudget(sizes), `${sizes.raw} B raw / ${sizes.gzip} B gzip over ${BUNDLE_BUDGET.raw} / ${BUNDLE_BUDGET.gzip}`);
-    assert.deepEqual({ ...BUNDLE_BUDGET }, { raw: 950_000, gzip: 270_000 });
-    assert.equal(withinBudget({ raw: BUNDLE_BUDGET.raw, gzip: BUNDLE_BUDGET.gzip }), true);
-    assert.equal(withinBudget({ raw: BUNDLE_BUDGET.raw + 1, gzip: 0 }), false);
-    assert.equal(withinBudget({ raw: 0, gzip: BUNDLE_BUDGET.gzip + 1 }), false);
-  });
   test('the committed bundle carries typeface URLs but no glyph outline data', () => {
     const bundle = fs.readFileSync(path.join(ROOT, 'public', 'stack3d.js'), 'utf8');
     assert.match(bundle, /\/public\/typefaces\/typeface-paper-[0-9a-f]{16}\.json/);

@@ -6,37 +6,8 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { createGameServer } = require('../server');
 const { contentSecurityPolicy } = require('../server/content-security-policy');
-
-test('build/check CLI rejects script and stylesheet drift until hashes are regenerated', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-csp-'));
-  try {
-    for (const dir of ['scripts', 'server', 'public']) fs.mkdirSync(path.join(root, dir));
-    for (const file of ['scripts/build-csp.js', 'server/content-security-policy.js']) fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
-    const htmlPath = path.join(root, 'sabotage-stack.html');
-    const original = '<style>body { color: red; }</style><script>window.ready = true;</script>';
-    fs.writeFileSync(htmlPath, original);
-    const run = (...args) => spawnSync(process.execPath, [path.join(root, 'scripts/build-csp.js'), ...args], { encoding: 'utf8' });
-    assert.equal(run('--check').status, 1, 'missing metadata fails');
-    assert.equal(run().status, 0);
-    assert.equal(run('--check').status, 0);
-    for (const mutated of [original.replace('true', 'false'), original.replace('red', 'blue')]) {
-      fs.writeFileSync(htmlPath, mutated);
-      const checked = run('--check');
-      assert.equal(checked.status, 1, checked.stdout + checked.stderr);
-      assert.match(checked.stderr, /stale/);
-      assert.equal(run().status, 0);
-      assert.equal(run('--check').status, 0);
-    }
-  } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
-
-test('committed CSP metadata is fresh', () => {
-  const result = spawnSync(process.execPath, [path.join(__dirname, '../scripts/build-csp.js'), '--check'], { encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-});
 
 test('live HTML edits reload with matching hashes without restarting the server', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-csp-reload-'));

@@ -5,7 +5,6 @@ Use the Node version in `.nvmrc`, then run `npm ci`.
 - `npm test`: browser-free Node/jsdom tests, including generated-artifact freshness checks.
 - `npm run lint`: ESLint across the repo and assembled `client/js/` modules.
 - `node --test test/csp.test.js`: HTTP security headers, CSP hash freshness and mutation regressions.
-- `node --expose-gc --test test/pixel-ui.test.js`: the pixel UI and its garbage-collection leak check. Run a single file with the same flags `npm test` uses when it needs them.
 - `npm run build`: sync `shared/` and assemble `client/` into `sabotage-stack.html`, then regenerate the committed font copies/page font faces, the content-versioned 3D typeface assets and their manifests, the 3D bundle and `public/csp-hashes.json` after editing `client/`, `shared/`, `fonts/`, or `client3d/`.
 - `npm run typeface`: regenerate `client3d/assets/typeface-*.json` after editing the fonts those 3D lettering assets use.
 - `npm run build:check`: reject stale generated artifacts without writing them; also prints the bundle's raw/gzip/brotli sizes and fails when it is over the shared raw/gzip budget.

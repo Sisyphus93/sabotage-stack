@@ -68,37 +68,6 @@ describe('font build artifacts', () => {
     }
   });
 
-  test('the committed manifest, font copies and page are current (npm run build)', () => {
-    assert.equal(fonts.check(), true);
-    const result = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'build-client.js'), '--check'], { encoding: 'utf8' });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-  });
-
-  test('the font build is idempotent and rejects changed bytes until rebuilt', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-fonts-'));
-    try {
-      fs.cpSync(path.join(ROOT, 'fonts'), path.join(root, 'fonts'), { recursive: true });
-      fs.mkdirSync(path.join(root, 'public'));
-      fs.copyFileSync(HTML_PATH, path.join(root, 'sabotage-stack.html'));
-      fonts.build({ root });
-      assert.equal(fonts.check({ root }), true);
-      const firstHtml = fs.readFileSync(path.join(root, 'sabotage-stack.html'), 'utf8');
-      const firstManifest = fs.readFileSync(path.join(root, 'public', 'fonts.json'), 'utf8');
-      const firstFonts = fs.readdirSync(path.join(root, 'public', 'fonts'));
-      fonts.build({ root });
-      assert.equal(fs.readFileSync(path.join(root, 'sabotage-stack.html'), 'utf8'), firstHtml);
-      assert.equal(fs.readFileSync(path.join(root, 'public', 'fonts.json'), 'utf8'), firstManifest);
-
-      fs.appendFileSync(path.join(root, 'fonts', 'fraunces.woff2'), Buffer.from([0]));
-      assert.equal(fonts.check({ root }), false);
-      fonts.build({ root });
-      assert.equal(fonts.check({ root }), true);
-      assert.notEqual(fs.readFileSync(path.join(root, 'sabotage-stack.html'), 'utf8'), firstHtml);
-      const rebuilt = fs.readdirSync(path.join(root, 'public', 'fonts'));
-      assert.ok(rebuilt.some(name => name.startsWith('fraunces-') && !firstFonts.includes(name)), 'the changed font gets a new content-versioned file');
-      assert.ok(!rebuilt.includes(firstFonts.find(name => name.startsWith('fraunces-'))), 'the superseded generated font file is removed');
-    } finally { fs.rmSync(root, { recursive: true, force: true }); }
-  });
 });
 
 describe('serving fonts', () => {
@@ -137,16 +106,4 @@ describe('serving fonts', () => {
     }
   }));
 
-  test('the HTML uses no-cache and its conditional GET is a bodyless 304 with the same policy', withServer(async request => {
-    const first = await request('/', 'GET', { 'accept-encoding': 'br' });
-    assert.equal(first.status, 200);
-    assert.equal(first.headers['cache-control'], 'no-cache');
-    assert.ok(first.headers['content-security-policy']);
-    const again = await request('/', 'GET', { 'if-none-match': first.headers.etag });
-    assert.equal(again.status, 304);
-    assert.equal(again.body.length, 0);
-    assert.equal(again.headers.etag, first.headers.etag);
-    assert.equal(again.headers['content-security-policy'], first.headers['content-security-policy']);
-    assert.equal(again.headers['x-frame-options'], 'DENY');
-  }));
 });

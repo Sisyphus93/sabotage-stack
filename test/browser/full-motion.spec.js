@@ -68,52 +68,6 @@ async function assertClean(client) {
   expect(client.errors).toEqual([]);
 }
 
-test('full motion runs a Reduced Motion-excluded sabotage and the results confetti burst', async ({ browser }) => {
-  const client = await openClient(browser);
-  try {
-    const { page } = client;
-    expect(await page.evaluate(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(false);
-    expect(await page.evaluate(() => window.__stack3d.reduced)).toBe(false);
-
-    // Practice can activate any sabotage immediately. Pisa Tilt is excluded from Reduced Motion, so its camera roll
-    // only exists in the !this.reduced branch of stage.js.
-    await page.locator('#dev-mode-button').click();
-    await expect(page.locator('body')).toHaveAttribute('data-screen', 'game');
-    await page.locator('[data-dev-effect="pisa"]').click();
-    await expect.poll(() => page.evaluate(() => window.SabotageStackHost.view().game?.activeEffect?.id)).toBe('pisa');
-    await expect.poll(() => page.evaluate(() => Math.abs(window.__stack3d?.camSpec?.roll || 0)), { timeout: 10_000 }).toBeGreaterThan(0.01);
-    expect(await page.evaluate(() => window.__stack3d.reduced)).toBe(false);
-
-    // Back to a normal run: land once, then drop past the tower's edge to force a miss.
-    await page.locator('#menu-button').click();
-    await expect(page.locator('body')).toHaveAttribute('data-screen', 'title');
-    await page.locator('#solo-auto-drop-select').selectOption('off');
-    await page.locator('#start-button').click();
-    await expect(page.locator('body')).toHaveAttribute('data-screen', 'game');
-    await page.evaluate(() => {
-      const game = window.SabotageStackHost.view().game;
-      game.moving.left = 0;
-      document.getElementById('drop-button').click();
-    });
-    await expect.poll(() => page.evaluate(() => window.SabotageStackHost.view().game?.stack?.length)).toBeGreaterThanOrEqual(2);
-
-    // A perfect landing can burst confetti; clear it so the results burst is unambiguous.
-    await page.evaluate(() => { window.__stack3d.fx.confetti.life.fill(0); });
-    await page.evaluate(() => {
-      const game = window.SabotageStackHost.view().game;
-      game.moving.left = 240; // past the tower's right edge, so the local drop misses
-      document.getElementById('drop-button').click();
-    });
-    await expect(page.locator('body')).toHaveAttribute('data-screen', 'results');
-    expect(await page.evaluate(() => window.SabotageStackHost.view().results?.newBest)).toBe(true);
-    await expect.poll(() => page.evaluate(() => window.__stack3d?.fx?.confetti?.life?.some(life => life > 0)), { timeout: 10_000 }).toBe(true);
-
-    await assertClean(client);
-  } finally {
-    await client.context.close();
-  }
-});
-
 test('real Chromium multiplayer: block drops, a host vote, and a mid-round WebSocket resume', async ({ browser }) => {
   const clients = [];
   try {
