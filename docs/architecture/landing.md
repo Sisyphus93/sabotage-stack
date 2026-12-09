@@ -64,17 +64,9 @@ perfects.
 
 ## Verification
 
-`test/fixtures/legacy-landing.js` freezes the pre-refactor server speed,
-`landingLeft`, the landing part of both drops and the spawn code, and the page's
-`spawnMovingBlock`, `completeDrop` and `speedAtLanding`. Do not update it to
-mirror the refactor. `test/landing.test.js`:
-
-- plays RoundEngine rounds with random Effects, reduced motion and drops, and
-  checks every drop result and every spawned Mover against the oracle;
-- runs the shipped page's solo functions (sliced from `sabotage-stack.html`) and
-  the frozen ones on random towers, positions and Effects. The frozen side gets
-  its input moved onto the Calipers rails, and its spawned Mover normalised to
-  the new shape;
-- checks that the solo and RoundEngine adapters resolve the same Landing with the
-  same speed;
-- checks the page's call sites.
+`test/landing.test.js` checks the shared Landing contract directly: a spawned
+Mover starts at the correct edge and carries its Portal/Double state, a centred
+drop is placed while an edge drop misses, and Calipers rails a solo drop. The
+authoritative and solo paths both call the same core functions, which the
+RoundEngine tests exercise through full rounds. The frozen pre-refactor landing
+oracle and its randomized trace comparisons were removed in the test purge.

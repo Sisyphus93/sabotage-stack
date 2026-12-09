@@ -37,10 +37,8 @@ winner, the 3D ballot and the labels ("Your pick ×4", "worth four votes",
 
 ## Verification
 
-`test/fixtures/legacy-presentation.js` freezes the old weighting in
-`resolveVote`, the page's vote-button tally, the Stage's `ballotFrom`, and its
-arena rule. Do not update it. `test/presentation.test.js` compares the new code
-against it on random solo and room votes, calling `ballotFrom` and `pickMode`
-from the real `stage.js`. It also checks that the Stage has no copy of the
-weighting, the arena rule or the second global, and that the labels read the
-weight constant.
+The remaining host-bridge tests boot the real page and check that the 3D layer
+exposes a read-only view, can be switched off cleanly, and falls back to the
+WebGL-required notice. The frozen old-weighting oracle and its randomized
+characterization suite were removed in the test purge; they compared the Stage's
+vote plumbing against a copy of itself.

@@ -94,20 +94,11 @@ whose rules text reads this module's durations (see `sabotage-catalogue.md`).
 
 ## Verification
 
-`test/fixtures/legacy-effects.js` freezes the pre-refactor server `addEffect`,
-`effectFor`, `consumeDropEffects`, expiry, pause shift and snapshot projection;
-the page's `activateSabotage`, `consumeLocalDropEffect` and their call sites; and
-the multiplayer view's Effect selection and countdowns. It works like
-`test/fixtures/legacy-mover.js`. Do not update it to mirror the refactor.
-`test/effect-lifecycle.test.js` drives the oracle and the shipped code
-(RoundEngine, and the page's solo and multiplayer blocks sliced from
-`sabotage-stack.html`) through the same random scripts, and checks that the
-page's call sites match the harness. The scripts must reach expiry and final-drop
-paths; frame and server times are 1/64-second multiples, so timestamps and
-countdowns agree exactly at expiry boundaries. With arbitrary frame times the two
-representations can disagree about the last frame by float rounding (~1e-14 s).
-
-The planned exception (solo no longer spends a drop from an expired Effect) is
-unobservable: solo expires Effects every frame, and drops land between frames,
-so the oracle matches exactly. Behavior is otherwise checked with table-driven
-tests at the module interface: every Sabotage ID under each policy.
+`test/effect-lifecycle.test.js` checks the module interface directly: unknown
+Sabotages produce no Effect, replacement follows the policy and reports what
+ended, timed/drop-counted Effects stop spending after expiry, operations never
+mutate their input, pause shifts only delay timed Effects, the wire keeps
+until-drop Effects open, and wire conversion round-trips on the receiver clock.
+RoundEngine tests exercise the same lifecycle through full rounds. The frozen
+pre-refactor server/page oracle and its randomized trace comparisons were removed
+in the test purge.

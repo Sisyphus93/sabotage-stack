@@ -29,7 +29,7 @@ export function contrastRatio(a, b) {
 export const AA = 4.5;
 
 // The light and dark text of each theme (the page's tokens: --paper / --ink in Paper, --ink / --night in the two dark themes, where the roles
-// swap). A flooded row takes whichever reads better on its colour; test/pixel-ui.test.js keeps this table and the page's CSS in step.
+// swap). A flooded row takes whichever reads better on its colour; keep this table and the page's CSS in step.
 export const TEXT_COLORS = Object.freeze({
   paper: Object.freeze({ light: '#F4EDDF', dark: '#2A2520' }),
   sunset: Object.freeze({ light: '#FFF3E2', dark: '#170B33' }),

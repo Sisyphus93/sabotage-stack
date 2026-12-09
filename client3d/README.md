@@ -61,7 +61,7 @@ is immediate under Reduced Motion.
 **The keys** go to the view wherever the focus is, except on a control that reads those keys itself (`KEY_OWNERS` in `scene-interaction.js`: a text field, a
 select, a slider, a radio group, a menu, a dialog). A button or a link does not, and that matters: the page leaves the **Drop button** focused in a
 round and a results screen's main action focused on the podium, so a rule of "nothing focused" would silently kill every key exactly where they
-are wanted. `test/scene-interaction.test.js` pins both halves with real DOM elements.
+are wanted. `KEY_OWNERS` is the single list both the key handling and the chrome check use.
 
 Drags and wheel turns that start on a button, a link, a menu or one of the page's glass panels are left alone, so text stays selectable,
 panels stay scrollable and controls stay controls (`chromeAt` in `scene-interaction.js`; the play field itself is part of the scene even though it sits
@@ -152,7 +152,7 @@ All of it is under `html:root`.
 
 A crisp, stepped way of answering the pointer, after RASTER/27: hovers and fills move in whole steps (`steps()`, never an ease), nothing
 blurs, and everything new is square-cornered. All of it is under `html:root` (the jsdom tests, which run without this layer, see the original page). The logic
-is in pure, unit-tested modules; `pixel-ui.js` (`installPixelUi({ doc, win })` -> `{ dispose }`, installed next to `tactile.js` and
+is in pure modules; `pixel-ui.js` (`installPixelUi({ doc, win })` -> `{ dispose }`, installed next to `tactile.js` and
 `icon-turn.js` and disposed with them) is the thin DOM half, and the CSS is one block in `sabotage-stack.html` ("Pixel-grid feel").
 
 | | what | where |
@@ -228,7 +228,7 @@ layout and the camera's framing do not move); the HEIGHT and speed chips stay, a
   Peekaboo hides the moving block exactly as the game's rules say (opacity from the shared `peekabooOpacity` rule, not drawn at all below 1 %,
   and its Sunset outline, shadow and reflection go with it) and marks nothing where it went: no ring, no sparks. The block's material is
   transparent from the moment it is made, because three bakes that flag into the shader and never rebuilds it when it is flipped later
-  (a block first drawn while visible could then never fade). `test/peekaboo3d.test.js` guards both.
+  (a block first drawn while visible could then never fade). The material is transparent from the start, so no later fade needs a shader rebuild.
 
 ## What is in 3D
 
@@ -254,16 +254,16 @@ layout and the camera's framing do not move); the HEIGHT and speed chips stay, a
 | `worlds.js`, `world-common.js`, `audience.js`, `palette.js` | the three worlds, sky, plinth, crowd, per-theme colours |
 | `tower.js`, `blocks.js`, `physics.js` | the 3D tower, block geometry/materials, a small rigid-body solver for tumbling pieces |
 | `effects3d.js`, `particles.js`, `popups.js` | sabotage rigs, sparks/confetti/pulse rings, 3D text popups and the ruler |
-| `brick-layout.js`, `title-effects.js`, `flight.js` | pure and unit-tested: typeface outlines to rows of bricks, `titlePose` / `TitleDirector` / captions, the camera flights |
+| `brick-layout.js`, `title-effects.js`, `flight.js` | pure: typeface outlines to rows of bricks, `titlePose` / `TitleDirector` / captions, the camera flights |
 | `title-stack.js`, `title-props.js`, `brick-text.js` | the instanced brick title (rain, poke, shed, rebuild, explode, marquee), its props (portal gates, caliper jaws, turbo streaks, the rail), slam-and-shatter names and digits |
 | `candidates.js`, `icon-voxel.js`, `icon-turn.js`, `reflection.js` | the vote candidates, block sculptures from the icon artwork, thick turning panel icons, the floor mirror |
 | `hero.js` | the ring of 16 sabotage icons (`Arsenal`) |
-| `orbit.js`, `view-zoom.js`, `hover.js`, `orbit-hud.js` | pure turn-the-scene, wheel-zoom and hover rules (unit-tested in Node) and the on-screen hint / zoom / turn buttons |
+| `orbit.js`, `view-zoom.js`, `hover.js`, `orbit-hud.js` | pure turn-the-scene, wheel-zoom and hover rules, and the on-screen hint / zoom / turn buttons |
 | `shader-guards.js` | keeps one NaN pixel from blacking out a frame (see below) |
 | `totems.js`, `crown.js`, `tactile.js` | lobby player totems and beacons, the new-best crown, key presses and deck tilt |
 | `pixel-ui.js` | the pixel-grid feel's DOM half: the cursor trail's canvas, the wordmark jitter, player-row colours, and the hover hooks into the stage |
-| `pixel-trail.js`, `pixel-gate.js`, `pixel-contrast.js`, `pixel-wordmark.js`, `pattern-tick.js` | pure and unit-tested: the trail's cells and steps, menu-vs-live, AA text colours, the wordmark's coarse grid and jitter, the backdrop tick |
-| `brick-scatter.js`, `palette-wave.js` | pure and unit-tested: the title's scatter (target, spring, whole cells, 30 Hz clock) and the diagonal palette wave |
+| `pixel-trail.js`, `pixel-gate.js`, `pixel-contrast.js`, `pixel-wordmark.js`, `pattern-tick.js` | pure: the trail's cells and steps, menu-vs-live, AA text colours, the wordmark's coarse grid and jitter, the backdrop tick |
+| `brick-scatter.js`, `palette-wave.js` | pure: the title's scatter (target, spring, whole cells, 30 Hz clock) and the diagonal palette wave |
 | `once-soon.js` | a "run once, soon" latch (the page's icon sprites are baked with it; a restarting debounce would never fire at 60 fps) |
 | `podium.js` | pure layout/reveal rules for the multiplayer results podium |
 | `icons3d.js`, `text3d.js`, `snapshot.js` | 3D icons and baked sprites, typefaces → geometry, result-card snapshots |
@@ -277,8 +277,7 @@ pixel anywhere in the scene turns the entire screen black for as long as it stay
 anywhere: with the view pulled back, a thin cut-off block lying edge-on made three's bump mapping normalise the (exactly zero) screen-space
 derivatives of its surface. `shader-guards.js` patches both ends before the first program is compiled: the bump chunk keeps the surface normal
 instead of normalising a zero vector, and the bloom's high-pass reads NaN / Infinity as black. A browser regression check should look at the
-mirrored floor's render target for non-finite half floats; `test/view-controls.test.js` pins the patches (and fails with a clear message if a three
-upgrade changes the chunk's shape).
+mirrored floor's render target for non-finite half floats; `shader-guards.js` leaves the chunk unchanged if a three upgrade changes its shape.
 
 ## Keeping it in sync with the game
 
@@ -286,15 +285,15 @@ upgrade changes the chunk's shape).
 * The 16 sabotage ids come from `shared/game-core.js` and the page's own sabotage list, which stay the source of truth.
   A new sabotage needs its rules there, then an icon in `icons3d.js` and a rig/look in `effects3d.js` + `stage.js`. The 3D
   layer tolerates ids it does not know (generic icon, no special rig), so it never blocks a new sabotage from shipping.
-* `TITLE_EFFECT_IDS` (the title's reactions) must equal the game's `SABOTAGE_IDS`; `test/title3d.test.js` fails if they drift.
+* Keep `TITLE_EFFECT_IDS` (the title's reactions) in step with the game's `SABOTAGE_IDS`.
 * Never read game state through anything but `SabotageStackHost.view()`; never write to it.
 
 ## Tests
 
-`npm test` runs everything. The pure modules (`brick-layout`, `title-effects`, `flight`, `candidates`, `icon-voxel`, `orbit`, `hover`, `podium`)
-are tested in Node (`test/title3d.test.js`, `test/client3d.test.js`, and `test/pixel-ui.test.js` for the pixel-grid feel); the page and the DOM helpers run in the jsdom harness, which has no
-WebGL, so they cover the page logic with no renderer. Visual checks need a real browser: the headless QA used for this work drove
-Chromium with software WebGL (SwiftShader), so real-GPU performance is untested.
+`npm test` runs the Node/jsdom suite and `npm run test:browser` boots the real page in Chromium. The retained Node tests cover
+the build gates, asset serving, Stage teardown and the host bridge; the Chromium smoke test starts solo play and drops a
+Mover under the production CSP. Visual checks still need a real browser: headless Chromium uses software WebGL
+(SwiftShader), so real-GPU performance is untested.
 
 ## Debugging
 

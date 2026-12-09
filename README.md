@@ -66,7 +66,7 @@ that header as an identity source.
 ```sh
 npm test              # Node/jsdom suite, including generated-artifact freshness and CSP checks
 npm run lint          # ESLint across server, shared, client3d, tests, and assembled client/js/
-npm run test:browser  # Playwright Chromium smoke tests (needs `npx playwright install chromium`)
+npm run test:browser  # Playwright Chromium smoke test (needs `npx playwright install chromium`)
 
 npm run sync          # copy shared/*.js into sabotage-stack.html and refresh CSP hashes
 npm run build         # sync + assemble sabotage-stack.html from client/, fonts, typefaces, 3D bundle, CSP hashes

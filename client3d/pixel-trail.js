@@ -1,4 +1,4 @@
-// The snapped cursor trail, the pure half (no DOM, no canvas, so it is unit-tested in Node; pixel-ui.js draws it).
+// The snapped cursor trail, the pure half (no DOM, no canvas, so it stays testable in Node; pixel-ui.js draws it).
 //
 // The pointer is snapped to a 16 x 16 grid. Every new cell the pointer enters drops one square that lives 420 ms and shrinks in three
 // whole steps, always centred in its cell, then is gone: 16 x 16 for the first 140 ms, 8 x 8 (inset 4) for the next 140, 4 x 4 (inset 6)
