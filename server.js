@@ -10,10 +10,6 @@ const { RoomManager } = require('./server/room-manager');
 const { inlineHashes, documentHash, canonicalAuthority, contentSecurityPolicy } = require('./server/content-security-policy');
 const generatedCspHashes = require('./public/csp-hashes.json');
 
-// Connection ceilings: one client cannot hold more than a few dozen sockets, and the process refuses new ones
-// outright past the global ceiling so a spread of addresses cannot exhaust file descriptors.
-const CLIENTS_PER_KEY = 30;
-const MAX_SOCKETS = 2000;
 // SIGTERM must finish well inside Render's 30 s SIGKILL window even when a peer never completes a close handshake.
 const SHUTDOWN_GRACE_MS = 4_000;
 function delay(ms) {
@@ -216,8 +212,14 @@ function clientKeyResolver(source = process.env.CLIENT_IP_SOURCE) {
   return () => null;
 }
 
-function createGameServer({ root = PROJECT_ROOT, roomManager = null, onError = console.error, clientKeyFor = clientKeyResolver(), clientsPerKey = CLIENTS_PER_KEY, maxSockets = MAX_SOCKETS, shutdownGraceMs = SHUTDOWN_GRACE_MS } = {}) {
-  roomManager ||= new RoomManager({ onError });
+function createGameServer({ root = PROJECT_ROOT, roomManager = null, budgets = null, onError = console.error, clientKeyFor = clientKeyResolver(), shutdownGraceMs = SHUTDOWN_GRACE_MS } = {}) {
+  // One budget instance serves both adapters. An explicit instance wins, but it must be the instance the
+  // injected manager already uses; disagreeing owners would each enforce half of the same policy.
+  if (budgets != null && roomManager != null && roomManager.budgets !== budgets) {
+    throw new Error('The explicit ClientBudgets instance must be the one the injected RoomManager uses.');
+  }
+  roomManager ||= new RoomManager({ onError, budgets });
+  budgets ||= roomManager.budgets;
   if (typeof roomManager.onError !== 'function') roomManager.onError = onError;
   const htmlPath = path.join(root, 'sabotage-stack.html');
   const assets = assetsFor(root);
@@ -246,32 +248,22 @@ function createGameServer({ root = PROJECT_ROOT, roomManager = null, onError = c
   });
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024, perMessageDeflate: false });
-  // Open sockets per client key, and a global ceiling. The per-key cap is skipped when no key is known (the
-  // fail-safe rule: a cap must never be keyed on a proxy address); the global cap always applies.
-  const socketsByKey = new Map();
-  const perKeySocketCap = Math.max(1, clientsPerKey);
-  const totalSocketCap = Math.max(1, maxSockets);
   const refuseUpgrade = (socket, status) => {
     socket.write(`HTTP/1.1 ${status} Service Unavailable\r\nRetry-After: 5\r\nConnection: close\r\n\r\n`);
     socket.destroy();
   };
+  // The budget module owns the open-socket totals. Ask before accepting, commit on open, roll back on close.
   server.on('upgrade', (request, socket, head) => {
     if (requestPathname(request) !== '/ws' || !originIsSameHost(request)) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
       socket.destroy();
       return;
     }
-    if (wss.clients.size >= totalSocketCap) return refuseUpgrade(socket, 503);
     const clientKey = clientKeyFor(request);
-    if (clientKey != null && (socketsByKey.get(clientKey) || 0) >= perKeySocketCap) return refuseUpgrade(socket, 503);
+    if (!budgets.mayOpenSocket(clientKey).allowed) return refuseUpgrade(socket, 503);
     wss.handleUpgrade(request, socket, head, webSocket => {
-      if (clientKey != null) {
-        socketsByKey.set(clientKey, (socketsByKey.get(clientKey) || 0) + 1);
-        webSocket.once('close', () => {
-          const remaining = (socketsByKey.get(clientKey) || 1) - 1;
-          if (remaining > 0) socketsByKey.set(clientKey, remaining); else socketsByKey.delete(clientKey);
-        });
-      }
+      budgets.socketOpened(clientKey);
+      webSocket.once('close', () => budgets.socketClosed(clientKey));
       wss.emit('connection', webSocket, request);
     });
   });
@@ -334,7 +326,7 @@ function createGameServer({ root = PROJECT_ROOT, roomManager = null, onError = c
     return shuttingDown;
   }
 
-  return { server, wss, roomManager, close };
+  return { server, wss, roomManager, budgets, close };
 }
 
 function lanAddresses() {

@@ -150,7 +150,7 @@ Expect `101 Switching Protocols` and a `{"type":"connected"...}` frame.
 ### D. After choosing the value
 
 1. Set `CLIENT_IP_SOURCE=header:cf-connecting-ip` in the dashboard (or `envVars` in `render.yaml`), redeploy/restart, and confirm `process.env.CLIENT_IP_SOURCE`.
-2. Confirm the per-key cap: from one network, open `CLIENTS_PER_KEY + 1` WebSockets; the extra should get `503`. From a different network, a new connection should be allowed.
+2. Confirm the per-key cap: from one network, open 31 WebSockets (the default per-key cap plus one); the extra should get `503` with `Retry-After: 5`. From a different network, a new connection should be allowed.
 3. Confirm absence behavior: a request without `CF-Connecting-IP` (internal/private path) resolves to `null`, so the per-key cap is skipped and the global cap remains — the current fail-safe.
 4. Validate the value: one bare IPv4/IPv6 (`net.isIP`), no comma or port. Reject or fall back to `null` otherwise.
 
