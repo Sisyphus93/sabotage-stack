@@ -113,3 +113,65 @@ describe('ClientBudgets message budget', () => {
     assert.equal(budgets.allowMessage(socket(), 'A').allowed, true, 'the idle key was pruned');
   });
 });
+
+describe('ClientBudgets socket caps', () => {
+  const socketLimit = {
+    allowed: false, reason: REASONS.SOCKET_LIMIT, notify: false, close: false
+  };
+
+  test('one key is capped at the per-key socket count, and a close returns a slot', () => {
+    const budgets = new ClientBudgets({ sockets: { perKey: 2, total: 100 } });
+    assert.deepEqual(budgets.mayOpenSocket('A'), { allowed: true });
+    budgets.socketOpened('A');
+    assert.deepEqual(budgets.mayOpenSocket('A'), { allowed: true });
+    budgets.socketOpened('A');
+    assert.deepEqual(budgets.mayOpenSocket('A'), socketLimit);
+    assert.equal(budgets.mayOpenSocket('B').allowed, true, 'another key has its own cap');
+    budgets.socketClosed('A');
+    assert.deepEqual(budgets.mayOpenSocket('A'), { allowed: true }, 'the released slot is reusable');
+  });
+
+  test('the global total caps every key and returns capacity when a socket closes', () => {
+    const budgets = new ClientBudgets({ sockets: { perKey: 5, total: 2 } });
+    assert.equal(budgets.mayOpenSocket('A').allowed, true);
+    budgets.socketOpened('A');
+    assert.equal(budgets.mayOpenSocket('B').allowed, true);
+    budgets.socketOpened('B');
+    assert.deepEqual(budgets.mayOpenSocket('C'), socketLimit);
+    budgets.socketClosed('B');
+    assert.equal(budgets.mayOpenSocket('C').allowed, true, 'the released global slot is reusable');
+  });
+
+  test('keyless sockets count only against the global total', () => {
+    const budgets = new ClientBudgets({ sockets: { perKey: 1, total: 3 } });
+    for (let i = 0; i < 2; i += 1) {
+      assert.equal(budgets.mayOpenSocket(null).allowed, true);
+      budgets.socketOpened(null);
+    }
+    assert.equal(budgets.mayOpenSocket(null).allowed, true, 'the per-key cap does not apply without a key');
+    budgets.socketOpened(null);
+    assert.equal(budgets.mayOpenSocket(null).allowed, false, 'the global cap still applies without a key');
+    assert.equal(budgets.mayOpenSocket('A').allowed, false, 'keyed sockets share the global cap');
+    budgets.socketClosed(null);
+    assert.equal(budgets.mayOpenSocket('A').allowed, true, 'one global slot was returned');
+  });
+
+  test('the defaults keep the previous socket ceilings and a cap is never below one', () => {
+    const defaults = new ClientBudgets();
+    for (let i = 0; i < 30; i += 1) {
+      assert.equal(defaults.mayOpenSocket('A').allowed, true);
+      defaults.socketOpened('A');
+    }
+    assert.equal(defaults.mayOpenSocket('A').allowed, false, 'the per-key default is still 30');
+    const keyless = new ClientBudgets();
+    for (let i = 0; i < 2000; i += 1) {
+      assert.equal(keyless.mayOpenSocket(null).allowed, true);
+      keyless.socketOpened(null);
+    }
+    assert.equal(keyless.mayOpenSocket(null).allowed, false, 'the global default is still 2000');
+
+    const clamped = new ClientBudgets({ sockets: { perKey: 0, total: 0 } });
+    clamped.socketOpened('A');
+    assert.equal(clamped.mayOpenSocket('A').allowed, false, 'a zero cap behaves as one');
+  });
+});

@@ -9,6 +9,8 @@ const MESSAGE_REFILL_PER_SECOND = 100;
 const MESSAGE_CLOSE_AFTER_STRIKES = 400;
 const DEFAULT_MAX_KEYS = 10_000;
 const MESSAGE_IDLE_MS = 5 * 60 * 1000;
+const SOCKETS_PER_KEY = 30;
+const MAX_SOCKETS = 2000;
 
 // Stable reason codes shared by every budget family. Adapters map them to wire codes and copy; no adapter
 // should have to guess a string. The enum is frozen so a new reason cannot be added by accident at a call site.
@@ -21,13 +23,21 @@ const REASONS = Object.freeze({
   SOCKET_LIMIT: 'socket-limit'
 });
 
+function socketLimitVerdict() {
+  return { allowed: false, reason: REASONS.SOCKET_LIMIT, notify: false, close: false };
+}
+
 class ClientBudgets {
-  constructor({ now = Date.now, message = {}, bounds = {} } = {}) {
+  constructor({ now = Date.now, message = {}, sockets = {}, bounds = {} } = {}) {
     this.now = now;
     this.message = {
       burst: Math.max(1, message.burst ?? MESSAGE_BURST),
       refillPerSecond: Math.max(0, message.refillPerSecond ?? MESSAGE_REFILL_PER_SECOND),
       closeAfterStrikes: Math.max(1, message.closeAfterStrikes ?? MESSAGE_CLOSE_AFTER_STRIKES)
+    };
+    this.sockets = {
+      perKey: Math.max(1, sockets.perKey ?? SOCKETS_PER_KEY),
+      total: Math.max(1, sockets.total ?? MAX_SOCKETS)
     };
     this.bounds = {
       maxKeys: Math.max(1, bounds.maxKeys ?? DEFAULT_MAX_KEYS),
@@ -35,6 +45,8 @@ class ClientBudgets {
     };
     this.socketMessageBudgets = new WeakMap();
     this.keyedMessageBudgets = new Map();
+    this.openSocketCount = 0;
+    this.socketsByKey = new Map();
   }
 
   // A message must fit both the socket's own bucket and, when the client key is known, the bucket shared by
@@ -57,6 +69,28 @@ class ClientBudgets {
       notify: socketBudget.strikes === 1,
       close: socketBudget.strikes >= this.message.closeAfterStrikes
     };
+  }
+
+  // The upgrade adapter asks before accepting and commits only once the socket is open. Keyless sockets check
+  // only the process-wide total: without a trustworthy key there is no per-client count to enforce.
+  mayOpenSocket(key = null) {
+    if (this.openSocketCount >= this.sockets.total) return socketLimitVerdict();
+    if (key != null && (this.socketsByKey.get(key) || 0) >= this.sockets.perKey) return socketLimitVerdict();
+    return { allowed: true };
+  }
+
+  socketOpened(key = null) {
+    this.openSocketCount += 1;
+    if (key != null) this.socketsByKey.set(key, (this.socketsByKey.get(key) || 0) + 1);
+  }
+
+  // The close is the rollback for socketOpened, so both counts return to where they were even for a late close.
+  socketClosed(key = null) {
+    this.openSocketCount = Math.max(0, this.openSocketCount - 1);
+    if (key == null) return;
+    const remaining = (this.socketsByKey.get(key) || 1) - 1;
+    if (remaining > 0) this.socketsByKey.set(key, remaining);
+    else this.socketsByKey.delete(key);
   }
 
   // Deletes entries already expired by their own rule and enforces the key bound after the fact. A Map that

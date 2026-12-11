@@ -19,6 +19,19 @@ function connect(url, headers) {
     ws.on('error', reject);
   });
 }
+// One upgrade attempt, reporting the transport refusal instead of rejecting so cap tests can assert on it.
+function attemptUpgrade(url, headers) {
+  return new Promise(resolve => {
+    const ws = new WebSocket(url, { headers });
+    ws.on('open', () => resolve({ ok: true, ws }));
+    ws.on('unexpected-response', (request, response) => {
+      response.resume();
+      ws.terminate();
+      resolve({ ok: false, status: response.statusCode, retryAfter: response.headers['retry-after'] });
+    });
+    ws.on('error', () => resolve({ ok: false, status: 0 }));
+  });
+}
 async function listen() {
   const app = createGameServer({ onError: () => {} });
   await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
@@ -921,28 +934,83 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
     assert.equal(b.sent.at(-1).type, 'server.pong', 'with no key each socket keeps its own burst, as before');
   });
 
+  test('the composition root and RoomManager share one budget instance and return it', async () => {
+    const budgets = new ClientBudgets({ sockets: { perKey: 2 } });
+    const explicit = createGameServer({ onError: () => {}, budgets });
+    try {
+      assert.equal(explicit.budgets, budgets, 'the explicit instance is returned');
+      assert.equal(explicit.roomManager.budgets, budgets, 'the manager uses the explicit instance');
+    } finally { await explicit.close(); }
+
+    const roomManager = new RoomManager({ now: () => 1_000_000 });
+    const injected = createGameServer({ onError: () => {}, roomManager });
+    try {
+      assert.equal(injected.budgets, roomManager.budgets, 'the injected manager supplies the shared instance');
+    } finally { await injected.close(); }
+
+    const bare = createGameServer({ onError: () => {} });
+    try {
+      assert.ok(bare.budgets instanceof ClientBudgets, 'the default instance is a ClientBudgets');
+      assert.equal(bare.budgets, bare.roomManager.budgets, 'the default instance is shared');
+    } finally { await bare.close(); }
+  });
+
+  test('an explicit instance that disagrees with the injected manager throws', () => {
+    const roomManager = new RoomManager({ budgets: new ClientBudgets() });
+    assert.throws(
+      () => createGameServer({ onError: () => {}, roomManager, budgets: new ClientBudgets() }),
+      /ClientBudgets/
+    );
+  });
+
   test('the global socket ceiling always applies, even with no client key', async () => {
-    const app = createGameServer({ onError: () => {}, clientKeyFor: () => null, maxSockets: 2 });
+    const budgets = new ClientBudgets({ sockets: { total: 2 } });
+    const app = createGameServer({ onError: () => {}, clientKeyFor: () => null, budgets });
     await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
     const url = `ws://127.0.0.1:${app.server.address().port}/ws`;
-    const attempt = () => new Promise(resolve => {
-      const ws = new WebSocket(url);
-      ws.on('open', () => resolve({ ok: true, ws }));
-      ws.on('unexpected-response', (request, response) => resolve({ ok: false, status: response.statusCode }));
-      ws.on('error', () => resolve({ ok: false, status: 0 }));
-    });
     try {
-      const results = [await attempt(), await attempt(), await attempt()];
+      const results = [await attemptUpgrade(url), await attemptUpgrade(url), await attemptUpgrade(url)];
       assert.deepEqual(results.map(r => r.ok), [true, true, false]);
       assert.equal(results[2].status, 503);
+      assert.equal(results[2].retryAfter, '5', 'a refused upgrade still tells the client when to retry');
+      assert.equal(app.budgets, budgets, 'the composition root returned the shared instance');
       results.filter(r => r.ws).forEach(r => r.ws.terminate());
     } finally { await app.close(); }
   });
 
+  test('closing a socket returns its global and per-key capacity', async () => {
+    const budgets = new ClientBudgets({ sockets: { perKey: 1, total: 2 } });
+    const app = createGameServer({ onError: () => {}, clientKeyFor: () => 'A', budgets });
+    await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
+    const url = `ws://127.0.0.1:${app.server.address().port}/ws`;
+    const clients = [];
+    try {
+      const first = await attemptUpgrade(url);
+      assert.equal(first.ok, true);
+      clients.push(first.ws);
+      const refused = await attemptUpgrade(url);
+      assert.equal(refused.ok, false, 'the same key cannot open a second socket');
+      assert.equal(refused.status, 503);
+      first.ws.terminate();
+      let reopened = null;
+      for (let i = 0; i < 100 && !(reopened && reopened.ok); i += 1) {
+        reopened = await attemptUpgrade(url);
+        if (!reopened.ok) await sleep(10);
+      }
+      assert.equal(reopened.ok, true, 'the closed socket released its per-key and global count');
+      clients.push(reopened.ws);
+    } finally {
+      clients.forEach(ws => ws.terminate());
+      await app.close();
+    }
+  });
+
   test('the configured header resolver gives each client its own room, join and socket budgets', async () => {
+    const budgets = new ClientBudgets({ now: () => 1_000_000, sockets: { perKey: 2 } });
     const roomManager = new RoomManager({
       now: () => 1_000_000,
       random: rng(53),
+      budgets,
       roomsPerClient: 1,
       roomCreateLimit: 10,
       joinFailureLimit: 2,
@@ -952,18 +1020,12 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
     const app = createGameServer({
       onError: () => {},
       roomManager,
-      clientKeyFor: clientKeyResolver('header:cf-connecting-ip'),
-      clientsPerKey: 2
+      clientKeyFor: clientKeyResolver('header:cf-connecting-ip')
     });
     await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
     const url = `ws://127.0.0.1:${app.server.address().port}/ws`;
     const open = key => connect(url, { 'cf-connecting-ip': key });
-    const attempt = key => new Promise(resolve => {
-      const ws = new WebSocket(url, { headers: { 'cf-connecting-ip': key } });
-      ws.on('open', () => resolve({ ok: true, ws }));
-      ws.on('unexpected-response', (request, response) => { response.resume(); ws.terminate(); resolve({ ok: false, status: response.statusCode }); });
-      ws.on('error', () => resolve({ ok: false, status: 0 }));
-    });
+    const attempt = key => attemptUpgrade(url, { 'cf-connecting-ip': key });
     const clients = [];
     let refused;
     try {
@@ -972,6 +1034,7 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
       refused = await attempt('198.51.100.1');
       assert.equal(refused.ok, false, 'the third socket from one header value is refused');
       assert.equal(refused.status, 503);
+      assert.equal(refused.retryAfter, '5', 'the per-key refusal tells the client when to retry');
       const b1 = await open('198.51.100.2'); clients.push(b1);
 
       a1.send({ type: 'room.create', mode: 'teamwork' }); await sleep(100);
@@ -994,7 +1057,6 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
       assert.equal(bError && bError.code, 'ROOM_NOT_FOUND', 'B still gets a normal lookup, not A\'s throttle');
     } finally {
       for (const client of clients) client.ws.terminate();
-      if (refused && refused.ws) refused.ws.terminate();
       await sleep(100);
       await app.close();
     }
