@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process');
 const WebSocket = require('ws');
 const { createGameServer, clientKeyResolver, originIsSameHost } = require('../server');
 const { RoomManager } = require('../server/room-manager');
+const { ClientBudgets } = require('../server/client-budgets');
 const { rng } = require('./helpers/rng');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -363,6 +364,55 @@ describe('abuse limits', () => {
     assert.ok(s.sent.some(m => m.code === 'RATE_LIMITED')); assert.equal(s.closed, true);
     const before = other.sent.length; rm.receive(other, JSON.stringify({ type: 'client.ping' })); assert.ok(other.sent.length > before);
   });
+  test('a refused message never reaches dispatch, warns once, and closes at the configured strike', () => {
+    const budgets = new ClientBudgets({
+      now: () => 1e9,
+      message: { burst: 1, refillPerSecond: 0, closeAfterStrikes: 4 }
+    });
+    const rm = new RoomManager({ now: () => 1e9, random: rng(87), idleLimitMs: 1e12, budgets });
+    const s = {
+      readyState: 1, sent: [], closes: [],
+      send(m) { this.sent.push(JSON.parse(m)); },
+      close(code, reason) { this.closes.push([code, reason]); }
+    };
+    rm.connect(s);
+    rm.receive(s, JSON.stringify({ type: 'client.ping' }));
+    assert.equal(s.sent.at(-1).type, 'server.pong', 'an allowed message still reaches its handler');
+    for (let i = 0; i < 3; i += 1) rm.receive(s, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
+    assert.equal(rm.rooms.size, 0, 'a refused message never reaches room dispatch');
+    const rateLimited = s.sent.filter(m => m.code === 'RATE_LIMITED');
+    assert.equal(rateLimited.length, 1, 'only the first strike warns');
+    assert.equal(rateLimited[0].message, 'You are sending messages too quickly.', 'the warning keeps its existing copy');
+    assert.equal(s.closes.length, 0, 'the socket stays open before the threshold');
+    rm.receive(s, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
+    assert.deepEqual(s.closes, [[1008, 'Message flood']], 'the threshold closes with the existing code and copy');
+    assert.equal(rm.rooms.size, 0);
+  });
+  test('the removed message-budget knobs cannot alter the default limits', () => {
+    const rm = new RoomManager({ now: () => 1e9, random: rng(88), idleLimitMs: 1e12, messageBurst: 1, messageRefillPerSecond: 0 });
+    const s = socket(); rm.connect(s);
+    for (let i = 0; i < 10; i += 1) rm.receive(s, JSON.stringify({ type: 'client.ping' }));
+    assert.equal(s.sent.filter(m => m.type === 'server.pong').length, 10, 'the default burst, not the old knob, applies');
+  });
+  test('the idle sweep prunes quiet client-key message budgets', () => {
+    let t = 1e9;
+    const budgets = new ClientBudgets({
+      now: () => t,
+      bounds: { maxKeys: 10, messageIdleMs: 60_000 },
+      message: { burst: 1, refillPerSecond: 0 }
+    });
+    const rm = new RoomManager({ now: () => t, random: rng(89), idleLimitMs: 1e12, budgets });
+    const first = socket(); rm.connect(first, { clientKey: 'A' });
+    rm.receive(first, JSON.stringify({ type: 'client.ping' }));
+    const second = socket(); rm.connect(second, { clientKey: 'A' });
+    rm.receive(second, JSON.stringify({ type: 'client.ping' }));
+    assert.ok(second.sent.some(m => m.code === 'RATE_LIMITED'), 'the keyed bucket is shared and empty');
+    t += 60_000;
+    rm.sweepIdle();
+    const third = socket(); rm.connect(third, { clientKey: 'A' });
+    rm.receive(third, JSON.stringify({ type: 'client.ping' }));
+    assert.equal(third.sent.at(-1).type, 'server.pong', 'sweepIdle ran the message sweep');
+  });
   test('room creation is capped', () => {
     const rm = new RoomManager({ now: () => 1e9, random: rng(4), idleLimitMs: 1e12, maxRooms: 3 });
     const socks = Array.from({ length: 5 }, socket); socks.forEach(s => rm.connect(s));
@@ -469,7 +519,8 @@ describe('message handler fuzz', () => {
     const types = ['room.create', 'room.join', 'room.resume', 'client.preferences', 'round.start', 'round.rematch', 'room.leave', 'room.close', 'player.position', 'player.drop', 'vote.cast', 'client.ping', 'nope', undefined, null, 5, {}];
     const fields = ['mode', 'code', 'name', 'resumeToken', 'reducedMotion', 'x', 'sequence', 'turnId', 'requestId', 'auto', 'option', 'width', 'type'];
     for (const mode of ['teamwork', 'competitive']) for (let round = 0; round < 3; round += 1) {
-      const rm = new RoomManager({ now: () => t, random: rng(round + 1), idleLimitMs: 1e12, messageBurst: 1e9, messageRefillPerSecond: 1e9 });
+      const budgets = new ClientBudgets({ now: () => t, message: { burst: 1e9, refillPerSecond: 1e9 } });
+      const rm = new RoomManager({ now: () => t, random: rng(round + 1), idleLimitMs: 1e12, budgets });
       const mk = () => ({ readyState: 1, send() {} }); const host = mk(); const ps = [mk(), mk(), mk()]; rm.connect(host); ps.forEach(p => rm.connect(p));
       rm.receive(host, JSON.stringify({ type: 'room.create', mode })); const code = [...rm.rooms.keys()][0];
       ps.forEach((p, i) => rm.receive(p, JSON.stringify({ type: 'room.join', code, name: 'P' + i }))); rm.receive(host, JSON.stringify({ type: 'round.start' }));
@@ -850,7 +901,8 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
   const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
 
   test('one key cannot open more sockets than the cap, and its sockets share a message budget', () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(51), messageBurst: 5, messageRefillPerSecond: 0 });
+    const newBudgets = () => new ClientBudgets({ now: () => 1_000_000, message: { burst: 5, refillPerSecond: 0 } });
+    const rm = new RoomManager({ now: () => 1_000_000, random: rng(51), budgets: newBudgets() });
     const first = mk(), second = mk();
     rm.connect(first, { clientKey: 'A' });
     rm.connect(second, { clientKey: 'A' });
@@ -862,7 +914,7 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
     const neighbour = mk(); rm.connect(neighbour, { clientKey: 'B' });
     rm.receive(neighbour, JSON.stringify({ type: 'client.ping' }));
     assert.equal(neighbour.sent.at(-1).type, 'server.pong', 'another key is unaffected');
-    const unkeyed = new RoomManager({ now: () => 1_000_000, random: rng(52), messageBurst: 5, messageRefillPerSecond: 0 });
+    const unkeyed = new RoomManager({ now: () => 1_000_000, random: rng(52), budgets: newBudgets() });
     const a = mk(), b = mk(); unkeyed.connect(a); unkeyed.connect(b);
     for (let i = 0; i < 5; i += 1) unkeyed.receive(a, JSON.stringify({ type: 'client.ping' }));
     unkeyed.receive(b, JSON.stringify({ type: 'client.ping' }));
