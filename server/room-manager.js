@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { RoundEngine } = require('./round-engine');
+const { ClientBudgets, REASONS } = require('./client-budgets');
 const Replication = require('../shared/room-replication');
 const { sharedHistoryPrefixLength } = require('./publication-history');
 
@@ -19,11 +20,6 @@ const MAX_ROOMS = 1000;
 // A room whose tick throws is isolated, but a room that keeps throwing is closed rather than burning a tick and a
 // log line forever. One transient bug in one room must never stop the others.
 const MAX_CONSECUTIVE_ROOM_ERRORS = 5;
-// Per-connection message budget. A real client sends ~13 position updates a second plus the occasional drop or ping,
-// so this is an order of magnitude above legitimate traffic and only ever stops floods.
-const MESSAGE_BURST = 200;
-const MESSAGE_REFILL_PER_SECOND = 100;
-const MESSAGE_ABUSE_CLOSE_AFTER = 400;
 // Guess budget, one bucket per client key (see clientKeyOf). With no trustworthy client address the key is null:
 // each connection then has its own budget (and is closed once it runs out), and every keyless connection also
 // shares a much larger backstop bucket, so reconnecting still cannot reset the budget without limit.
@@ -36,7 +32,6 @@ const JOIN_FAILURE_WINDOW_MS = 60_000;
 const PREFERENCE_BURST = 5;
 const PREFERENCE_REFILL_PER_SECOND = 2;
 // Shared buckets are pruned by age; a stale entry is only ever a few hundred bytes and is dropped on write.
-const KEYED_BUDGET_IDLE_MS = 5 * 60 * 1000;
 const JOIN_FAILURE_MAX_KEYS = 10_000;
 const SHARED_CLIENT_KEY = '__shared__';
 // Rooms one client may hold open, and how many it may create in a window. Skipped while the client key is unknown.
@@ -82,7 +77,7 @@ function safeSendRaw(socket, text) {
 }
 
 class RoomManager {
-  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, messageBurst = MESSAGE_BURST, messageRefillPerSecond = MESSAGE_REFILL_PER_SECOND, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS, roomsPerClient = ROOMS_PER_CLIENT, roomCreateLimit = ROOM_CREATE_LIMIT, roomCreateWindowMs = ROOM_CREATE_WINDOW_MS, roomCreateBurst = ROOM_CREATE_BURST, roomCreateRefillPerMinute = ROOM_CREATE_REFILL_PER_MINUTE, preferenceBurst = PREFERENCE_BURST, preferenceRefillPerSecond = PREFERENCE_REFILL_PER_SECOND } = {}) {
+  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, budgets = null, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS, roomsPerClient = ROOMS_PER_CLIENT, roomCreateLimit = ROOM_CREATE_LIMIT, roomCreateWindowMs = ROOM_CREATE_WINDOW_MS, roomCreateBurst = ROOM_CREATE_BURST, roomCreateRefillPerMinute = ROOM_CREATE_REFILL_PER_MINUTE, preferenceBurst = PREFERENCE_BURST, preferenceRefillPerSecond = PREFERENCE_REFILL_PER_SECOND } = {}) {
     this.now = now;
     this.random = random;
     this.randomBytes = randomBytes;
@@ -92,8 +87,8 @@ class RoomManager {
     this.onError = typeof onError === 'function' ? onError : null;
     this.maxRoomErrors = Math.max(1, maxRoomErrors);
     this.maxRooms = maxRooms;
-    this.messageBurst = messageBurst;
-    this.messageRefillPerSecond = messageRefillPerSecond;
+    // An injected module keeps its own clock; only the default is built on this manager's clock.
+    this.budgets = budgets || new ClientBudgets({ now });
     this.joinFailureLimit = Math.max(1, joinFailureLimit);
     this.joinFailureWindowMs = Math.max(1, joinFailureWindowMs);
     this.connectionJoinFailureLimit = Math.max(1, connectionJoinFailureLimit);
@@ -109,10 +104,8 @@ class RoomManager {
     this.preferenceBurst = Math.max(1, preferenceBurst);
     this.preferenceRefillPerSecond = Math.max(0, preferenceRefillPerSecond);
     this.preferenceBudgets = new WeakMap();
-    this.keyedMessageBudgets = new Map();
     this.roomCreations = new Map();
     this.clientKeys = new WeakMap();
-    this.budgets = new WeakMap();
     this.rooms = new Map();
     this.sessions = new Map();
     this.roomCounter = 0;
@@ -241,49 +234,6 @@ class RoomManager {
     return count;
   }
 
-  // A message has to fit both the socket's own bucket and, when the client key is known, a bucket shared by every
-  // socket from that key — otherwise opening a second connection resets a flood budget. Skipped when key is null.
-  allowMessage(socket) {
-    const now = this.now();
-    let budget = this.budgets.get(socket);
-    if (!budget) { budget = { tokens: this.messageBurst, at: now, strikes: 0 }; this.budgets.set(socket, budget); }
-    const elapsed = Math.max(0, now - budget.at) / 1000;
-    budget.tokens = Math.min(this.messageBurst, budget.tokens + elapsed * this.messageRefillPerSecond);
-    budget.at = now;
-    const key = this.clientKeyOf(socket);
-    const shared = key == null ? null : this.sharedMessageBudget(key, now);
-    if (budget.tokens >= 1 && (!shared || shared.tokens >= 1)) {
-      budget.tokens -= 1;
-      if (shared) shared.tokens -= 1;
-      budget.strikes = 0;
-      return true;
-    }
-    budget.strikes += 1;
-    if (budget.strikes === 1) this.error(socket, 'RATE_LIMITED', 'You are sending messages too quickly.');
-    if (budget.strikes >= MESSAGE_ABUSE_CLOSE_AFTER && typeof socket.close === 'function') {
-      try { socket.close(1008, 'Message flood'); } catch (_) { /* already closing */ }
-    }
-    return false;
-  }
-
-  sharedMessageBudget(key, now) {
-    let budget = this.keyedMessageBudgets.get(key);
-    if (!budget) {
-      if (this.keyedMessageBudgets.size >= JOIN_FAILURE_MAX_KEYS) {
-        for (const [existing, entry] of this.keyedMessageBudgets) {
-          if (now - entry.at >= KEYED_BUDGET_IDLE_MS || now < entry.at) this.keyedMessageBudgets.delete(existing);
-        }
-        while (this.keyedMessageBudgets.size >= JOIN_FAILURE_MAX_KEYS) this.keyedMessageBudgets.delete(this.keyedMessageBudgets.keys().next().value);
-      }
-      budget = { tokens: this.messageBurst, at: now };
-      this.keyedMessageBudgets.set(key, budget);
-    }
-    const elapsed = Math.max(0, now - budget.at) / 1000;
-    budget.tokens = Math.min(this.messageBurst, budget.tokens + elapsed * this.messageRefillPerSecond);
-    budget.at = now;
-    return budget;
-  }
-
   // Only a message that actually changes the stored preference draws on this budget, so a client that repeats
   // its current setting forever is free (it costs one reply and no broadcast) while a toggle loop is stopped.
   allowPreferenceChange(socket) {
@@ -299,7 +249,16 @@ class RoomManager {
 
   receive(socket, raw) {
     if (!this.sessions.has(socket)) this.connect(socket);
-    if (!this.allowMessage(socket)) return;
+    const verdict = this.budgets.allowMessage(socket, this.clientKeyOf(socket));
+    if (!verdict.allowed) {
+      if (verdict.reason === REASONS.MESSAGE_FLOOD) {
+        if (verdict.notify) this.error(socket, 'RATE_LIMITED', 'You are sending messages too quickly.');
+        if (verdict.close && typeof socket.close === 'function') {
+          try { socket.close(1008, 'Message flood'); } catch (_) { /* already closing */ }
+        }
+      }
+      return;
+    }
     let message;
     try {
       const text = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw);
@@ -771,6 +730,7 @@ class RoomManager {
 
   sweepIdle() {
     const now = this.now();
+    this.budgets.sweep();
     const closed = [];
     for (const room of this.rooms.values()) {
       try {
