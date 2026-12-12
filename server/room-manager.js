@@ -34,15 +34,6 @@ const PREFERENCE_REFILL_PER_SECOND = 2;
 // Shared buckets are pruned by age; a stale entry is only ever a few hundred bytes and is dropped on write.
 const JOIN_FAILURE_MAX_KEYS = 10_000;
 const SHARED_CLIENT_KEY = '__shared__';
-// Rooms one client may hold open, and how many it may create in a window. Skipped while the client key is unknown.
-const ROOMS_PER_CLIENT = 5;
-const ROOM_CREATE_LIMIT = 10;
-const ROOM_CREATE_WINDOW_MS = 10 * 60 * 1000;
-const ROOM_CREATE_MAX_KEYS = 10_000;
-// One creation bucket for the whole server, whether or not a client key is known: without a key it is the only
-// thing between a connect/create/disconnect loop and a full room table.
-const ROOM_CREATE_BURST = 10;
-const ROOM_CREATE_REFILL_PER_MINUTE = 30;
 
 function cleanDisplayName(value) {
   if (typeof value !== 'string') return '';
@@ -77,7 +68,7 @@ function safeSendRaw(socket, text) {
 }
 
 class RoomManager {
-  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, budgets = null, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS, roomsPerClient = ROOMS_PER_CLIENT, roomCreateLimit = ROOM_CREATE_LIMIT, roomCreateWindowMs = ROOM_CREATE_WINDOW_MS, roomCreateBurst = ROOM_CREATE_BURST, roomCreateRefillPerMinute = ROOM_CREATE_REFILL_PER_MINUTE, preferenceBurst = PREFERENCE_BURST, preferenceRefillPerSecond = PREFERENCE_REFILL_PER_SECOND } = {}) {
+  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, budgets = null, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS, preferenceBurst = PREFERENCE_BURST, preferenceRefillPerSecond = PREFERENCE_REFILL_PER_SECOND } = {}) {
     this.now = now;
     this.random = random;
     this.randomBytes = randomBytes;
@@ -95,16 +86,9 @@ class RoomManager {
     this.sharedJoinFailureLimit = Math.max(1, sharedJoinFailureLimit);
     this.joinFailures = new Map();
     this.connectionJoinFailures = new WeakMap();
-    this.roomsPerClient = Math.max(1, roomsPerClient);
-    this.roomCreateLimit = Math.max(1, roomCreateLimit);
-    this.roomCreateWindowMs = Math.max(1, roomCreateWindowMs);
-    this.roomCreateBurst = Math.max(1, roomCreateBurst);
-    this.roomCreateRefillPerMinute = Math.max(0, roomCreateRefillPerMinute);
-    this.serverRoomCreateBudget = null;
     this.preferenceBurst = Math.max(1, preferenceBurst);
     this.preferenceRefillPerSecond = Math.max(0, preferenceRefillPerSecond);
     this.preferenceBudgets = new WeakMap();
-    this.roomCreations = new Map();
     this.clientKeys = new WeakMap();
     this.rooms = new Map();
     this.sessions = new Map();
@@ -202,32 +186,8 @@ class RoomManager {
     }
   }
 
-  // Creation budget, one bucket per client key. Together with the concurrent-room cap it stops one client from
-  // holding the whole room table; both are skipped when the key is null (no trustworthy address configured).
-  roomCreateBucket(key, now) {
-    let bucket = this.roomCreations.get(key);
-    if (!bucket || now - bucket.windowStart >= this.roomCreateWindowMs || now < bucket.windowStart) {
-      bucket = { count: 0, windowStart: now };
-      if (!this.roomCreations.has(key) && this.roomCreations.size >= ROOM_CREATE_MAX_KEYS) {
-        for (const [existing, entry] of this.roomCreations) {
-          if (now - entry.windowStart >= this.roomCreateWindowMs || now < entry.windowStart) this.roomCreations.delete(existing);
-        }
-        while (this.roomCreations.size >= ROOM_CREATE_MAX_KEYS) this.roomCreations.delete(this.roomCreations.keys().next().value);
-      }
-      this.roomCreations.set(key, bucket);
-    }
-    return bucket;
-  }
-
-  refillServerRoomCreateBudget(now) {
-    let budget = this.serverRoomCreateBudget;
-    if (!budget) budget = this.serverRoomCreateBudget = { tokens: this.roomCreateBurst, at: now };
-    const elapsed = Math.max(0, now - budget.at) / 60_000;
-    budget.tokens = Math.min(this.roomCreateBurst, budget.tokens + elapsed * this.roomCreateRefillPerMinute);
-    budget.at = now;
-    return budget;
-  }
-
+  // The room table is the source of truth for how many rooms a client hosts; the check receives the count
+  // instead of keeping a second tally that could drift.
   hostedRoomCount(key) {
     let count = 0;
     for (const room of this.rooms.values()) if (room.ownerKey === key) count += 1;
@@ -333,24 +293,23 @@ class RoomManager {
     if (this.rooms.size >= this.maxRooms) return this.error(socket, 'SERVER_BUSY', 'The server is hosting as many rooms as it can. Try again shortly.');
     const now = this.now();
     const ownerKey = this.clientKeyOf(socket);
-    if (ownerKey != null) {
-      if (this.hostedRoomCount(ownerKey) >= this.roomsPerClient
-        || this.roomCreateBucket(ownerKey, now).count >= this.roomCreateLimit) {
-        return this.error(socket, 'ROOM_LIMIT', 'You have too many rooms open. Close one or wait a few minutes.');
-      }
+    // Keyless creation skips the per-client caps, so do not walk the room table to count rooms for nobody.
+    const hostedRooms = ownerKey == null ? 0 : this.hostedRoomCount(ownerKey);
+    const verdict = this.budgets.mayCreateRoom(ownerKey, hostedRooms);
+    if (!verdict.allowed) {
+      if (verdict.reason === REASONS.ROOM_LIMIT) return this.error(socket, 'ROOM_LIMIT', 'You have too many rooms open. Close one or wait a few minutes.');
+      return this.error(socket, 'SERVER_BUSY', 'The server is hosting as many rooms as it can. Try again shortly.');
     }
-    const serverBudget = this.refillServerRoomCreateBudget(now);
-    if (serverBudget.tokens < 1) return this.error(socket, 'SERVER_BUSY', 'The server is hosting as many rooms as it can. Try again shortly.');
     const code = this.nextRoomCode();
     if (!code) return this.error(socket, 'SERVER_BUSY', 'The server is hosting as many rooms as it can. Try again shortly.');
-    serverBudget.tokens -= 1;
+    // A code now exists, so the check's promise can be committed. A failed generation above spends nothing.
+    this.budgets.recordRoomCreated(ownerKey);
     const token = this.newToken();
     const room = {
       code, mode, phase: 'lobby', createdAt: now, lastActivityAt: now, ownerKey,
       host: { token, connected: true, socket, reducedMotion: Boolean(reducedMotion), disconnectedAt: null, absenceReadyBroadcast: false }, players: [], spectators: [], roundNumber: 0, game: null, engine: null,
       bestTeamScore: 0
     };
-    if (ownerKey != null) this.roomCreateBucket(ownerKey, now).count += 1;
     this.rooms.set(code, room);
     this.sessions.set(socket, { roomCode: code, role: 'host', playerId: null });
     safeSend(socket, { type: 'room.created', code, role: 'host', resumeToken: token, state: this.snapshot(room) });

@@ -6,7 +6,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const WebSocket = require('ws');
 const { createGameServer, clientKeyResolver, originIsSameHost } = require('../server');
-const { RoomManager } = require('../server/room-manager');
+const { RoomManager, ROOM_CODE_ALPHABET } = require('../server/room-manager');
 const { ClientBudgets } = require('../server/client-budgets');
 const { rng } = require('./helpers/rng');
 
@@ -766,7 +766,8 @@ describe('A room session ending keeps the client key (P0-1)', () => {
   const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
 
   test('closing a room keeps the key, so its per-IP room cap still applies', () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(61), roomsPerClient: 1, roomCreateLimit: 1 });
+    const budgets = new ClientBudgets({ now: () => 1_000_000, create: { roomsPerClient: 1, limit: 1 } });
+    const rm = new RoomManager({ now: () => 1_000_000, random: rng(61), budgets });
     const host = mk();
     rm.connect(host, { clientKey: '203.0.113.5' });
     rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'teamwork' }));
@@ -864,7 +865,8 @@ describe('Room table is not holdable by unauthenticated clients (P0-2)', () => {
 
   test('a client key is capped at ten creations per ten minutes', () => {
     let now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(25), idleLimitMs: 1e12, roomCreateBurst: 100 });
+    const budgets = new ClientBudgets({ now: () => now, create: { burst: 100 } });
+    const rm = new RoomManager({ now: () => now, random: rng(25), idleLimitMs: 1e12, budgets });
     const made = [];
     // each attempt closes the previous room, so the concurrent cap never applies and only the rate is measured
     for (let i = 0; i < 11; i += 1) {
@@ -877,6 +879,24 @@ describe('Room table is not holdable by unauthenticated clients (P0-2)', () => {
     now += 10 * 60_000;
     const afterWindow = create(rm, mk(), 'teamwork', 'rate');
     assert.ok(afterWindow.sent.some(m => m.type === 'room.created'), 'the creation budget recovers after the window');
+  });
+
+  test('the removed creation-budget knobs cannot alter the default limits', () => {
+    const now = 1_000_000;
+    const rm = new RoomManager({
+      now: () => now, random: rng(26), idleLimitMs: 1e12,
+      roomsPerClient: 1, roomCreateLimit: 1, roomCreateWindowMs: 1,
+      roomCreateBurst: 100, roomCreateRefillPerMinute: 600
+    });
+    const made = [];
+    for (let i = 0; i < 10; i += 1) {
+      const socket = create(rm, mk(), 'teamwork', 'defaults');
+      made.push(socket.sent.some(m => m.type === 'room.created'));
+      for (const room of [...rm.rooms.values()]) rm.closeRoom(room, 'test');
+    }
+    assert.deepEqual(made, Array(10).fill(true), 'the default ten creations still pass');
+    const exceeded = create(rm, mk(), 'teamwork', 'defaults');
+    assert.equal(exceeded.sent.at(-1).code, 'ROOM_LIMIT', 'the default window still refuses the eleventh');
   });
 
   test('only messages that change the room keep it alive', () => {
@@ -1006,13 +1026,11 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
   });
 
   test('the configured header resolver gives each client its own room, join and socket budgets', async () => {
-    const budgets = new ClientBudgets({ now: () => 1_000_000, sockets: { perKey: 2 } });
+    const budgets = new ClientBudgets({ now: () => 1_000_000, sockets: { perKey: 2 }, create: { roomsPerClient: 1 } });
     const roomManager = new RoomManager({
       now: () => 1_000_000,
       random: rng(53),
       budgets,
-      roomsPerClient: 1,
-      roomCreateLimit: 10,
       joinFailureLimit: 2,
       connectionJoinFailureLimit: 60,
       sharedJoinFailureLimit: 1000
@@ -1228,7 +1246,8 @@ describe('Damage limits without a client key (#53)', () => {
 
   test('the server-wide creation bucket refuses with SERVER_BUSY once spent, refills, and a refusal costs nothing', () => {
     let now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(84), idleLimitMs: 1e12, roomCreateBurst: 3, roomCreateRefillPerMinute: 60 });
+    const budgets = new ClientBudgets({ now: () => now, create: { burst: 3, refillPerMinute: 60 } });
+    const rm = new RoomManager({ now: () => now, random: rng(84), idleLimitMs: 1e12, budgets });
     const create = () => { const socket = mk(); rm.connect(socket); send(rm, socket, { type: 'room.create', mode: 'teamwork' }); return socket.sent.find(m => m.type === 'room.created' || m.type === 'error'); };
     assert.deepEqual([create(), create(), create()].map(m => m.type), ['room.created', 'room.created', 'room.created']);
     const refused = create();
@@ -1239,6 +1258,31 @@ describe('Damage limits without a client key (#53)', () => {
     assert.equal(create().type, 'room.created', 'one token back after a second, not used up by the refusals');
     assert.equal(create().code, 'SERVER_BUSY');
     assert.equal(rm.rooms.size, 4);
+  });
+
+  test('a failed room-code generation spends neither the client window nor a server token', () => {
+    const now = 1_000_000;
+    let code = 'AAAA';
+    const randomBytes = size => size === 4
+      ? Buffer.from(Array.from(code, character => ROOM_CODE_ALPHABET.indexOf(character)))
+      : Buffer.alloc(size, 7);
+    const budgets = new ClientBudgets({ now: () => now, create: { burst: 3, refillPerMinute: 0, limit: 2 } });
+    const rm = new RoomManager({ now: () => now, randomBytes, budgets, idleLimitMs: 1e12 });
+    const createRoomAs = clientKey => {
+      const socket = mk(); rm.connect(socket, { clientKey });
+      send(rm, socket, { type: 'room.create', mode: 'teamwork' });
+      return socket;
+    };
+    assert.equal(createRoomAs('K').sent.find(m => m.type === 'room.created').code, 'AAAA');
+    const blocked = createRoomAs('K');
+    assert.equal(blocked.sent.at(-1).code, 'SERVER_BUSY', 'every generated code collides with the first room');
+    assert.ok(!blocked.sent.some(m => m.type === 'room.created'), 'the failed generation created no room');
+    code = 'BBBB';
+    assert.ok(createRoomAs('K').sent.some(m => m.type === 'room.created'), 'the next code succeeds');
+    assert.equal(createRoomAs('K').sent.at(-1).code, 'ROOM_LIMIT', 'the window holds two creations, not three');
+    code = 'CCCC';
+    assert.ok(createRoomAs('L').sent.some(m => m.type === 'room.created'), 'the token the failed generation would have spent is still available');
+    assert.equal(createRoomAs('L').sent.at(-1).code, 'SERVER_BUSY', 'the server bucket is now empty');
   });
 
   test('without a key one connection that runs out of join failures is refused and closed, and others can still join', () => {

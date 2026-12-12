@@ -11,6 +11,11 @@ const DEFAULT_MAX_KEYS = 10_000;
 const MESSAGE_IDLE_MS = 5 * 60 * 1000;
 const SOCKETS_PER_KEY = 30;
 const MAX_SOCKETS = 2000;
+const ROOMS_PER_CLIENT = 5;
+const ROOM_CREATE_LIMIT = 10;
+const ROOM_CREATE_WINDOW_MS = 10 * 60 * 1000;
+const ROOM_CREATE_BURST = 10;
+const ROOM_CREATE_REFILL_PER_MINUTE = 30;
 
 // Stable reason codes shared by every budget family. Adapters map them to wire codes and copy; no adapter
 // should have to guess a string. The enum is frozen so a new reason cannot be added by accident at a call site.
@@ -23,17 +28,24 @@ const REASONS = Object.freeze({
   SOCKET_LIMIT: 'socket-limit'
 });
 
-function socketLimitVerdict() {
-  return { allowed: false, reason: REASONS.SOCKET_LIMIT, notify: false, close: false };
+function rejection(reason) {
+  return { allowed: false, reason, notify: false, close: false };
 }
 
 class ClientBudgets {
-  constructor({ now = Date.now, message = {}, sockets = {}, bounds = {} } = {}) {
+  constructor({ now = Date.now, message = {}, create = {}, sockets = {}, bounds = {} } = {}) {
     this.now = now;
     this.message = {
       burst: Math.max(1, message.burst ?? MESSAGE_BURST),
       refillPerSecond: Math.max(0, message.refillPerSecond ?? MESSAGE_REFILL_PER_SECOND),
       closeAfterStrikes: Math.max(1, message.closeAfterStrikes ?? MESSAGE_CLOSE_AFTER_STRIKES)
+    };
+    this.create = {
+      roomsPerClient: Math.max(1, create.roomsPerClient ?? ROOMS_PER_CLIENT),
+      limit: Math.max(1, create.limit ?? ROOM_CREATE_LIMIT),
+      windowMs: Math.max(1, create.windowMs ?? ROOM_CREATE_WINDOW_MS),
+      burst: Math.max(1, create.burst ?? ROOM_CREATE_BURST),
+      refillPerMinute: Math.max(0, create.refillPerMinute ?? ROOM_CREATE_REFILL_PER_MINUTE)
     };
     this.sockets = {
       perKey: Math.max(1, sockets.perKey ?? SOCKETS_PER_KEY),
@@ -45,8 +57,59 @@ class ClientBudgets {
     };
     this.socketMessageBudgets = new WeakMap();
     this.keyedMessageBudgets = new Map();
+    this.createWindows = new Map();
+    this.serverCreateBudget = null;
     this.openSocketCount = 0;
     this.socketsByKey = new Map();
+  }
+
+  // Creation has two per-client caps: how many rooms the client already hosts (the count is passed in, so the
+  // room table stays the source of truth) and how many it has created inside the current window. Keyless clients
+  // skip both, because there is no trustworthy identity to hold accountable, but they still draw on the one
+  // server-wide bucket that keeps a connect/create/disconnect loop from filling the room table. An omitted count
+  // is treated as over the cap, so a caller that forgets it fails closed.
+  mayCreateRoom(key = null, hostedRooms = this.create.roomsPerClient) {
+    const now = this.now();
+    if (key != null) {
+      if (hostedRooms >= this.create.roomsPerClient) return rejection(REASONS.ROOM_LIMIT);
+      const window = this.createWindow(key, now);
+      if (window && window.count >= this.create.limit) return rejection(REASONS.ROOM_LIMIT);
+    }
+    if (this.serverCreateTokensAt(now) < 1) return rejection(REASONS.SERVER_BUSY);
+    return { allowed: true };
+  }
+
+  // Committed only once the adapter has generated a room code, so a failed creation spends neither the client's
+  // window slot nor a server token.
+  recordRoomCreated(key = null) {
+    const now = this.now();
+    this.spendServerCreateToken(now);
+    if (key == null) return;
+    let window = this.createWindow(key, now);
+    if (!window) {
+      this.makeRoomForCreateKey(now);
+      window = { count: 0, windowStart: now };
+      this.createWindows.set(key, window);
+    }
+    window.count += 1;
+  }
+
+  createWindow(key, now = this.now()) {
+    const window = this.createWindows.get(key);
+    if (!window || this.createWindowExpired(window, now)) return null;
+    return window;
+  }
+
+  // The check is pure: it projects the bucket to now without writing the refill back. Only the spend commits,
+  // and it refills from the last spend, so a burst of refused checks cannot lose or mint tokens.
+  serverCreateTokensAt(now) {
+    if (!this.serverCreateBudget) return this.create.burst;
+    const elapsed = Math.max(0, now - this.serverCreateBudget.at) / 60_000;
+    return Math.min(this.create.burst, this.serverCreateBudget.tokens + elapsed * this.create.refillPerMinute);
+  }
+
+  spendServerCreateToken(now) {
+    this.serverCreateBudget = { tokens: this.serverCreateTokensAt(now) - 1, at: now };
   }
 
   // A message must fit both the socket's own bucket and, when the client key is known, the bucket shared by
@@ -74,8 +137,8 @@ class ClientBudgets {
   // The upgrade adapter asks before accepting and commits only once the socket is open. Keyless sockets check
   // only the process-wide total: without a trustworthy key there is no per-client count to enforce.
   mayOpenSocket(key = null) {
-    if (this.openSocketCount >= this.sockets.total) return socketLimitVerdict();
-    if (key != null && (this.socketsByKey.get(key) || 0) >= this.sockets.perKey) return socketLimitVerdict();
+    if (this.openSocketCount >= this.sockets.total) return rejection(REASONS.SOCKET_LIMIT);
+    if (key != null && (this.socketsByKey.get(key) || 0) >= this.sockets.perKey) return rejection(REASONS.SOCKET_LIMIT);
     return { allowed: true };
   }
 
@@ -97,7 +160,9 @@ class ClientBudgets {
   // never reaches the bound is still swept, so a key that never returns does not hold memory forever.
   sweep(now = this.now()) {
     this.pruneExpiredMessageKeys(now);
+    this.pruneExpiredCreateKeys(now);
     while (this.keyedMessageBudgets.size > this.bounds.maxKeys) this.evictOldestMessageKey();
+    while (this.createWindows.size > this.bounds.maxKeys) this.evictOldestCreateKey();
   }
 
   refillSocketMessageBudget(socket, now) {
@@ -139,6 +204,28 @@ class ClientBudgets {
 
   messageKeyExpired(budget, now) {
     return now - budget.at >= this.bounds.messageIdleMs || now < budget.at;
+  }
+
+  // The create map is bounded the same way as the message map: prune what has already expired, then drop the
+  // oldest so the newest creation is still counted.
+  makeRoomForCreateKey(now) {
+    if (this.createWindows.size < this.bounds.maxKeys) return;
+    this.pruneExpiredCreateKeys(now);
+    while (this.createWindows.size >= this.bounds.maxKeys) this.evictOldestCreateKey();
+  }
+
+  pruneExpiredCreateKeys(now) {
+    for (const [key, window] of this.createWindows) {
+      if (this.createWindowExpired(window, now)) this.createWindows.delete(key);
+    }
+  }
+
+  evictOldestCreateKey() {
+    this.createWindows.delete(this.createWindows.keys().next().value);
+  }
+
+  createWindowExpired(window, now) {
+    return now - window.windowStart >= this.create.windowMs || now < window.windowStart;
   }
 
   // Elapsed time is clamped so a clock that moves backwards cannot mint tokens, matching the old budgets.
