@@ -720,7 +720,8 @@ describe('Room-code guessing limit (A-03)', () => {
 
   test('a key that exhausts its budget cannot stop another key from joining, and recovers after the window', () => {
     let now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(9), joinFailureLimit: 3, joinFailureWindowMs: 60_000 });
+    const budgets = new ClientBudgets({ now: () => now, join: { limit: 3, windowMs: 60_000 } });
+    const rm = new RoomManager({ now: () => now, random: rng(9), budgets });
     const code = roomWithHost(rm);
     const attacker = mk(); rm.connect(attacker, { clientKey: 'A' });
     for (let i = 0; i < 3; i++) assert.equal(attempt(rm, attacker, { type: 'room.join', code: 'ZZZZ', name: 'Guest' }).code, 'ROOM_NOT_FOUND');
@@ -734,10 +735,29 @@ describe('Room-code guessing limit (A-03)', () => {
     assert.ok(throttled.sent.some(message => message.type === 'room.joined'), 'the bucket recovers after the window');
   });
 
+  test('the removed join-budget knobs cannot alter the default limits', () => {
+    const rm = new RoomManager({
+      now: () => 1_000_000,
+      random: rng(12),
+      joinFailureLimit: 1,
+      connectionJoinFailureLimit: 1,
+      sharedJoinFailureLimit: 1,
+      joinFailureWindowMs: 1
+    });
+    const code = roomWithHost(rm);
+    const guesser = mk(); rm.connect(guesser, { clientKey: 'K' });
+    for (let i = 0; i < 10; i += 1) {
+      assert.equal(attempt(rm, guesser, { type: 'room.join', code: 'ZZZZ', name: 'Guest' }).code, 'ROOM_NOT_FOUND');
+    }
+    attempt(rm, guesser, { type: 'room.join', code, name: 'Guest' });
+    assert.ok(guesser.sent.some(message => message.type === 'room.joined'), 'the default limit, not the old knob, applies');
+  });
+
   test('with no client key the shared backstop still stops reconnecting from resetting the budget', () => {
     let now = 1_000_000;
     // Each connection stays under its own limit; only the shared keyless bucket can stop this pattern.
-    const rm = new RoomManager({ now: () => now, random: rng(11), sharedJoinFailureLimit: 2, connectionJoinFailureLimit: 60, joinFailureWindowMs: 60_000 });
+    const budgets = new ClientBudgets({ now: () => now, join: { sharedLimit: 2, connectionLimit: 60, windowMs: 60_000 } });
+    const rm = new RoomManager({ now: () => now, random: rng(11), budgets });
     const code = roomWithHost(rm);
     for (let i = 0; i < 2; i++) {
       const socket = mk(); rm.connect(socket);
@@ -749,16 +769,6 @@ describe('Room-code guessing limit (A-03)', () => {
     now += 60_000;
     attempt(rm, player, { type: 'room.join', code, name: 'Guest' });
     assert.equal(rm.rooms.get(code).players.length, 1, 'the backstop recovers after the window');
-  });
-
-  test('the failure map stays bounded when failures arrive from many keys', () => {
-    const now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(12) });
-    for (let i = 0; i < 12_000; i += 1) {
-      const socket = mk(); rm.connect(socket, { clientKey: `key-${i}` });
-      rm.receive(socket, JSON.stringify({ type: 'room.join', code: 'ZZZZ', name: 'Guest' }));
-    }
-    assert.ok(rm.joinFailures.size <= 10_000, `failure map grew to ${rm.joinFailures.size}`);
   });
 });
 
@@ -1026,15 +1036,13 @@ describe('Connections and messages are budgeted per client (P1-3)', () => {
   });
 
   test('the configured header resolver gives each client its own room, join and socket budgets', async () => {
-    const budgets = new ClientBudgets({ now: () => 1_000_000, sockets: { perKey: 2 }, create: { roomsPerClient: 1 } });
-    const roomManager = new RoomManager({
+    const budgets = new ClientBudgets({
       now: () => 1_000_000,
-      random: rng(53),
-      budgets,
-      joinFailureLimit: 2,
-      connectionJoinFailureLimit: 60,
-      sharedJoinFailureLimit: 1000
+      sockets: { perKey: 2 },
+      create: { roomsPerClient: 1 },
+      join: { limit: 2, connectionLimit: 60, sharedLimit: 1000 }
     });
+    const roomManager = new RoomManager({ now: () => 1_000_000, random: rng(53), budgets });
     const app = createGameServer({
       onError: () => {},
       roomManager,
@@ -1332,7 +1340,8 @@ describe('Damage limits without a client key (#53)', () => {
   });
 
   test('without a key one connection that runs out of join failures is refused and closed, and others can still join', () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(86), connectionJoinFailureLimit: 3 });
+    const budgets = new ClientBudgets({ now: () => 1_000_000, join: { connectionLimit: 3 } });
+    const rm = new RoomManager({ now: () => 1_000_000, random: rng(86), budgets });
     const { code } = hostRoom(rm);
     const guesser = mk(); rm.connect(guesser);
     const replies = [];
@@ -1345,11 +1354,12 @@ describe('Damage limits without a client key (#53)', () => {
     assert.equal(neighbour.closed, null);
   });
 
-  for (const [label, options, clientKey] of [
-    ['the keyless shared bucket', { sharedJoinFailureLimit: 3 }, null],
-    ['a per-key bucket', { joinFailureLimit: 3 }, 'K']
+  for (const [label, join, clientKey] of [
+    ['the keyless shared bucket', { sharedLimit: 3 }, null],
+    ['a per-key bucket', { limit: 3 }, 'K']
   ]) test(`a valid resume token works with ${label} exhausted; a wrong token gets the same refusal whether or not the room exists`, () => {
-    const rm = new RoomManager({ now: () => 1_000_000, random: rng(87), ...options });
+    const budgets = new ClientBudgets({ now: () => 1_000_000, join });
+    const rm = new RoomManager({ now: () => 1_000_000, random: rng(87), budgets });
     const { host, code, token } = hostRoom(rm, clientKey);
     const player = mk(); rm.connect(player, { clientKey }); send(rm, player, { type: 'room.join', code, name: 'P' });
     const playerToken = player.sent.find(message => message.type === 'room.joined').resumeToken;

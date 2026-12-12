@@ -20,17 +20,6 @@ const MAX_ROOMS = 1000;
 // A room whose tick throws is isolated, but a room that keeps throwing is closed rather than burning a tick and a
 // log line forever. One transient bug in one room must never stop the others.
 const MAX_CONSECUTIVE_ROOM_ERRORS = 5;
-// Guess budget, one bucket per client key (see clientKeyOf). With no trustworthy client address the key is null:
-// each connection then has its own budget (and is closed once it runs out), and every keyless connection also
-// shares a much larger backstop bucket, so reconnecting still cannot reset the budget without limit.
-const JOIN_FAILURE_LIMIT = 60;
-const CONNECTION_JOIN_FAILURE_LIMIT = 60;
-const SHARED_JOIN_FAILURE_LIMIT = 1000;
-const JOIN_FAILURE_WINDOW_MS = 60_000;
-// Shared buckets are pruned by age; a stale entry is only ever a few hundred bytes and is dropped on write.
-const JOIN_FAILURE_MAX_KEYS = 10_000;
-const SHARED_CLIENT_KEY = '__shared__';
-
 function cleanDisplayName(value) {
   if (typeof value !== 'string') return '';
   return Array.from(value.normalize('NFKC').replace(/[\u0000-\u001F\u007F-\u009F]/g, '').replace(/\s+/g, ' ').trim()).slice(0, 12).join('');
@@ -64,7 +53,7 @@ function safeSendRaw(socket, text) {
 }
 
 class RoomManager {
-  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, budgets = null, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS } = {}) {
+  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, budgets = null } = {}) {
     this.now = now;
     this.random = random;
     this.randomBytes = randomBytes;
@@ -76,12 +65,6 @@ class RoomManager {
     this.maxRooms = maxRooms;
     // An injected module keeps its own clock; only the default is built on this manager's clock.
     this.budgets = budgets || new ClientBudgets({ now });
-    this.joinFailureLimit = Math.max(1, joinFailureLimit);
-    this.joinFailureWindowMs = Math.max(1, joinFailureWindowMs);
-    this.connectionJoinFailureLimit = Math.max(1, connectionJoinFailureLimit);
-    this.sharedJoinFailureLimit = Math.max(1, sharedJoinFailureLimit);
-    this.joinFailures = new Map();
-    this.connectionJoinFailures = new WeakMap();
     this.clientKeys = new WeakMap();
     this.rooms = new Map();
     this.sessions = new Map();
@@ -110,71 +93,11 @@ class RoomManager {
     this.sessions.set(socket, null);
   }
 
-  // One failure bucket per client key, or the single shared bucket when the key is unknown. Bounded so a
-  // spread across many addresses cannot grow the map without limit; expired buckets are pruned on write.
-  joinBucket(socket, now = this.now()) {
-    return this.currentJoinWindow(this.joinFailures.get(this.clientKeyOf(socket) || SHARED_CLIENT_KEY), now);
-  }
-
-  connectionJoinBucket(socket, now = this.now()) {
-    return this.currentJoinWindow(this.connectionJoinFailures.get(socket), now);
-  }
-
-  joinWindowExpired(bucket, now) {
-    return now - bucket.windowStart >= this.joinFailureWindowMs || now < bucket.windowStart;
-  }
-
-  currentJoinWindow(bucket, now) {
-    if (!bucket) return null;
-    if (this.joinWindowExpired(bucket, now)) {
-      bucket.count = 0;
-      bucket.windowStart = now;
-    }
-    return bucket;
-  }
-
-  spendJoinFailure(socket, now = this.now()) {
-    const key = this.clientKeyOf(socket) || SHARED_CLIENT_KEY;
-    let bucket = this.joinBucket(socket, now);
-    if (!bucket) {
-      if (this.joinFailures.size >= JOIN_FAILURE_MAX_KEYS) this.pruneJoinFailures(now);
-      bucket = { count: 0, windowStart: now };
-      this.joinFailures.set(key, bucket);
-    }
-    bucket.count += 1;
-    if (key === SHARED_CLIENT_KEY) {
-      let connectionBucket = this.connectionJoinBucket(socket, now);
-      if (!connectionBucket) { connectionBucket = { count: 0, windowStart: now }; this.connectionJoinFailures.set(socket, connectionBucket); }
-      connectionBucket.count += 1;
-    }
-    return bucket.count;
-  }
-
-  pruneJoinFailures(now = this.now()) {
-    for (const [key, bucket] of this.joinFailures) {
-      if (this.joinWindowExpired(bucket, now)) this.joinFailures.delete(key);
-    }
-    // Every bucket in the window at the cap: drop the oldest so the newest failure is still recorded.
-    while (this.joinFailures.size >= JOIN_FAILURE_MAX_KEYS) this.joinFailures.delete(this.joinFailures.keys().next().value);
-  }
-
-  isJoinThrottled(socket, now = this.now()) {
-    const bucket = this.joinBucket(socket, now);
-    if (this.clientKeyOf(socket) != null) return Boolean(bucket && bucket.count >= this.joinFailureLimit);
-    return Boolean(bucket && bucket.count >= this.sharedJoinFailureLimit) || this.isConnectionJoinExhausted(socket, now);
-  }
-
-  isConnectionJoinExhausted(socket, now = this.now()) {
-    if (this.clientKeyOf(socket) != null) return false;
-    const connectionBucket = this.connectionJoinBucket(socket, now);
-    return Boolean(connectionBucket && connectionBucket.count >= this.connectionJoinFailureLimit);
-  }
-
   // Answers a throttled join or resume. A keyless connection that ran through its own budget is also closed, as
   // a message flood is: the shared backstop is the only other limit, and one connection must not drain it.
-  refuseThrottledJoin(socket, now = this.now()) {
+  refuseThrottledJoin(socket, verdict) {
     this.error(socket, 'JOIN_RATE_LIMITED', 'Too many unsuccessful room attempts. Please wait a moment and try again.');
-    if (this.isConnectionJoinExhausted(socket, now) && typeof socket.close === 'function') {
+    if (verdict.close && typeof socket.close === 'function') {
       try { socket.close(1008, 'Too many unsuccessful room attempts'); } catch (_) { /* already closing */ }
     }
   }
@@ -299,12 +222,14 @@ class RoomManager {
   joinRoom(socket, message) {
     if (this.hasRoomSession(socket)) return this.error(socket, 'ALREADY_IN_ROOM', 'Leave the current room before joining another.');
     const now = this.now();
+    const key = this.clientKeyOf(socket);
     // The budget is checked before the lookup, so a throttled client cannot tell a real code from an invented one.
-    if (this.isJoinThrottled(socket, now)) return this.refuseThrottledJoin(socket, now);
+    const throttled = this.budgets.joinThrottled(socket, key);
+    if (!throttled.allowed) return this.refuseThrottledJoin(socket, throttled);
     const code = this.normalizeCode(message.code);
     const room = this.rooms.get(code);
     if (!room) {
-      this.spendJoinFailure(socket, now);
+      this.budgets.recordJoinFailure(socket, key);
       return this.error(socket, 'ROOM_NOT_FOUND', 'That room code was not found.');
     }
     if (message.spectate === true) {
@@ -376,14 +301,14 @@ class RoomManager {
 
   resumeRoom(socket, message) {
     if (this.hasRoomSession(socket)) return this.error(socket, 'ALREADY_IN_ROOM', 'Leave the current room before reconnecting.');
-    const now = this.now();
     // Probing resume is a room-existence oracle too, so it draws on the same guess budget. An unknown room and a
     // wrong token answer identically, otherwise the reply itself would confirm that a code exists. A valid token is
     // never throttled: a guesser exhausting the budget must not be able to lock the host and players out.
-    const throttled = this.isJoinThrottled(socket, now);
+    const key = this.clientKeyOf(socket);
+    const throttled = this.budgets.joinThrottled(socket, key);
     const refuseResume = () => {
-      if (throttled) return this.refuseThrottledJoin(socket, now);
-      this.spendJoinFailure(socket, now);
+      if (!throttled.allowed) return this.refuseThrottledJoin(socket, throttled);
+      this.budgets.recordJoinFailure(socket, key);
       return this.error(socket, 'INVALID_RESUME', 'The room code or reconnect token was not recognized.');
     };
     const code = this.normalizeCode(message.code);
