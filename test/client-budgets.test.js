@@ -114,6 +114,122 @@ describe('ClientBudgets message budget', () => {
   });
 });
 
+describe('ClientBudgets create budget', () => {
+  const roomLimit = {
+    allowed: false, reason: REASONS.ROOM_LIMIT, notify: false, close: false
+  };
+  const serverBusy = {
+    allowed: false, reason: REASONS.SERVER_BUSY, notify: false, close: false
+  };
+
+  test('the per-client creation window throttles at its limit and recovers after its window', () => {
+    let now = 1_000_000;
+    const budgets = new ClientBudgets({
+      now: () => now,
+      create: { limit: 2, windowMs: 60_000, burst: 100, refillPerMinute: 0 }
+    });
+    for (let i = 0; i < 2; i += 1) {
+      assert.deepEqual(budgets.mayCreateRoom('A', 0), { allowed: true });
+      budgets.recordRoomCreated('A');
+    }
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), roomLimit);
+    now += 59_999;
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), roomLimit, 'a partial window is not a window');
+    now += 1;
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), { allowed: true }, 'the window recovered');
+  });
+
+  test('the hosted-room cap reads the count passed in, and a refused check spends nothing', () => {
+    const budgets = new ClientBudgets({
+      now: () => 1_000_000,
+      create: { roomsPerClient: 2, limit: 2, burst: 5, refillPerMinute: 0 }
+    });
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), { allowed: true });
+    assert.deepEqual(budgets.mayCreateRoom('A', 1), { allowed: true });
+    assert.deepEqual(budgets.mayCreateRoom('A', 2), roomLimit);
+    assert.deepEqual(budgets.mayCreateRoom('A', 2), roomLimit, 'the refused check is pure');
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), { allowed: true }, 'a refused nested check spent no window slot');
+
+    budgets.recordRoomCreated('A');
+    budgets.recordRoomCreated('A');
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), roomLimit, 'two recorded creations fill the window');
+    assert.deepEqual(budgets.mayCreateRoom('B', 0), { allowed: true }, 'another client has its own window');
+  });
+
+  test('the server-wide bucket bursts, refills per minute, and keyless claims still spend it', () => {
+    let now = 1_000_000;
+    const budgets = new ClientBudgets({
+      now: () => now,
+      create: { burst: 2, refillPerMinute: 1, roomsPerClient: 1, limit: 1 }
+    });
+    for (let i = 0; i < 2; i += 1) {
+      assert.deepEqual(budgets.mayCreateRoom(null, 99), { allowed: true }, 'keyless skips the per-client caps');
+      budgets.recordRoomCreated(null);
+    }
+    assert.deepEqual(budgets.mayCreateRoom(null, 99), serverBusy);
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), serverBusy, 'the server bucket is shared');
+    now += 59_999;
+    assert.deepEqual(budgets.mayCreateRoom(null, 99), serverBusy, 'a partial token is not a token');
+    now += 1;
+    assert.deepEqual(budgets.mayCreateRoom(null, 99), { allowed: true }, 'one token back after a minute of refill');
+  });
+
+  test('the default server refill is thirty tokens per minute', () => {
+    let now = 1_000_000;
+    const budgets = new ClientBudgets({ now: () => now });
+    for (let i = 0; i < 10; i += 1) {
+      assert.deepEqual(budgets.mayCreateRoom(null, 0), { allowed: true });
+      budgets.recordRoomCreated(null);
+    }
+    assert.deepEqual(budgets.mayCreateRoom(null, 0), serverBusy);
+    now += 1_000;
+    assert.deepEqual(budgets.mayCreateRoom(null, 0), serverBusy, 'half a token after one second at thirty per minute');
+    now += 1_000;
+    assert.deepEqual(budgets.mayCreateRoom(null, 0), { allowed: true }, 'one token after two seconds');
+  });
+
+  test('the create map stays bounded by evicting the oldest key', () => {
+    const budgets = new ClientBudgets({
+      now: () => 1_000_000,
+      bounds: { maxKeys: 2 },
+      create: { limit: 1, windowMs: 60_000, burst: 100, refillPerMinute: 0 }
+    });
+    budgets.recordRoomCreated('A');
+    budgets.recordRoomCreated('B');
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), roomLimit, 'A is at its window limit');
+    budgets.recordRoomCreated('C');
+    assert.deepEqual(budgets.mayCreateRoom('A', 0), { allowed: true }, 'the evicted key is treated as new');
+    assert.deepEqual(budgets.mayCreateRoom('B', 0), roomLimit, 'B was not evicted');
+    assert.deepEqual(budgets.mayCreateRoom('C', 0), roomLimit, 'C is counted');
+  });
+
+  test('the defaults keep the previous creation ceilings and every cap is at least one', () => {
+    const defaults = new ClientBudgets();
+    assert.deepEqual(defaults.mayCreateRoom('A', 4), { allowed: true }, 'five hosted rooms are allowed');
+    assert.deepEqual(defaults.mayCreateRoom('A', 5), roomLimit, 'the sixth concurrent room is refused');
+    for (let i = 0; i < 10; i += 1) {
+      assert.deepEqual(defaults.mayCreateRoom('A', 0), { allowed: true });
+      defaults.recordRoomCreated('A');
+    }
+    assert.deepEqual(defaults.mayCreateRoom('A', 0), roomLimit, 'the eleventh creation inside the window is refused');
+    const keyless = new ClientBudgets();
+    for (let i = 0; i < 10; i += 1) {
+      assert.deepEqual(keyless.mayCreateRoom(null, 99), { allowed: true });
+      keyless.recordRoomCreated(null);
+    }
+    assert.deepEqual(keyless.mayCreateRoom(null, 99), serverBusy, 'the server burst default is still ten');
+
+    const clamped = new ClientBudgets({
+      create: { roomsPerClient: 0, limit: 0, windowMs: 0, burst: 0, refillPerMinute: -1 }
+    });
+    assert.deepEqual(clamped.mayCreateRoom('A', 0), { allowed: true });
+    assert.deepEqual(clamped.mayCreateRoom('A', 1), roomLimit, 'a zero concurrent cap behaves as one');
+    clamped.recordRoomCreated('A');
+    assert.deepEqual(clamped.mayCreateRoom('A', 0), roomLimit, 'a zero window cap behaves as one');
+    assert.deepEqual(clamped.mayCreateRoom(null, 0), serverBusy, 'a zero burst behaves as one and is now spent');
+  });
+});
+
 describe('ClientBudgets socket caps', () => {
   const socketLimit = {
     allowed: false, reason: REASONS.SOCKET_LIMIT, notify: false, close: false
