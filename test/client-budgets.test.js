@@ -230,6 +230,110 @@ describe('ClientBudgets create budget', () => {
   });
 });
 
+describe('ClientBudgets join budget', () => {
+  const joinThrottled = {
+    allowed: false, reason: REASONS.JOIN_THROTTLED, notify: false, close: false
+  };
+
+  test('a client key throttles at the configured limit and recovers after the window', () => {
+    let now = 1_000_000;
+    const budgets = new ClientBudgets({ now: () => now, join: { limit: 2, windowMs: 60_000 } });
+    const client = socket();
+    assert.deepEqual(budgets.joinThrottled(client, 'A'), { allowed: true });
+    budgets.recordJoinFailure(client, 'A');
+    assert.deepEqual(budgets.joinThrottled(client, 'A'), { allowed: true });
+    budgets.recordJoinFailure(client, 'A');
+    assert.deepEqual(budgets.joinThrottled(client, 'A'), joinThrottled);
+    now += 59_999;
+    assert.deepEqual(budgets.joinThrottled(client, 'A'), joinThrottled, 'a partial window is not a window');
+    now += 1;
+    assert.deepEqual(budgets.joinThrottled(client, 'A'), { allowed: true }, 'the window recovered');
+    assert.equal(REASONS.JOIN_THROTTLED, 'join-throttled');
+  });
+
+  test('a refused check spends nothing and every key has its own window', () => {
+    const budgets = new ClientBudgets({ now: () => 1_000_000, join: { limit: 1, windowMs: 60_000 } });
+    budgets.recordJoinFailure(socket(), 'A');
+    assert.deepEqual(budgets.joinThrottled(socket(), 'A'), joinThrottled);
+    assert.deepEqual(budgets.joinThrottled(socket(), 'A'), joinThrottled, 'the refused check is pure');
+    assert.deepEqual(budgets.joinThrottled(socket(), 'B'), { allowed: true }, 'another key has its own window');
+  });
+
+  test('keyless connections have their own budget plus a shared backstop', () => {
+    let now = 1_000_000;
+    const budgets = new ClientBudgets({
+      now: () => now,
+      join: { connectionLimit: 2, sharedLimit: 4, windowMs: 60_000 }
+    });
+    const first = socket();
+    const second = socket();
+    budgets.recordJoinFailure(first, null);
+    budgets.recordJoinFailure(first, null);
+    assert.deepEqual(budgets.joinThrottled(first, null), {
+      allowed: false, reason: REASONS.JOIN_THROTTLED, notify: false, close: true
+    }, 'an exhausted connection is closed');
+    assert.deepEqual(budgets.joinThrottled(second, null), { allowed: true }, 'another connection starts fresh');
+    budgets.recordJoinFailure(second, null);
+    budgets.recordJoinFailure(second, null);
+    const third = socket();
+    assert.deepEqual(budgets.joinThrottled(third, null), joinThrottled, 'the shared backstop gates a fresh connection');
+    now += 60_000;
+    assert.deepEqual(budgets.joinThrottled(third, null), { allowed: true }, 'the shared backstop recovers after its window');
+  });
+
+  test('the join map stays bounded by evicting the oldest key', () => {
+    const budgets = new ClientBudgets({
+      now: () => 1_000_000,
+      bounds: { maxKeys: 2 },
+      join: { limit: 1, windowMs: 60_000 }
+    });
+    budgets.recordJoinFailure(socket(), 'A');
+    budgets.recordJoinFailure(socket(), 'B');
+    assert.deepEqual(budgets.joinThrottled(socket(), 'A'), joinThrottled, 'A is at the limit');
+    budgets.recordJoinFailure(socket(), 'C');
+    assert.deepEqual(budgets.joinThrottled(socket(), 'A'), { allowed: true }, 'the evicted key is treated as new');
+    assert.deepEqual(budgets.joinThrottled(socket(), 'B'), joinThrottled, 'B was not evicted');
+    assert.deepEqual(budgets.joinThrottled(socket(), 'C'), joinThrottled, 'C is counted');
+  });
+
+  test('the defaults keep the previous join ceilings and every limit is at least one', () => {
+    const defaults = new ClientBudgets();
+    const client = socket();
+    for (let i = 0; i < 60; i += 1) {
+      assert.equal(defaults.joinThrottled(client, 'A').allowed, true);
+      defaults.recordJoinFailure(client, 'A');
+    }
+    assert.deepEqual(defaults.joinThrottled(client, 'A'), joinThrottled, 'the default per-key limit is still sixty');
+
+    const keyless = new ClientBudgets();
+    const guesser = socket();
+    for (let i = 0; i < 60; i += 1) {
+      assert.equal(keyless.joinThrottled(guesser, null).allowed, true);
+      keyless.recordJoinFailure(guesser, null);
+    }
+    assert.deepEqual(keyless.joinThrottled(guesser, null), {
+      allowed: false, reason: REASONS.JOIN_THROTTLED, notify: false, close: true
+    }, 'the default per-connection limit is still sixty');
+
+    const shared = new ClientBudgets();
+    for (let i = 0; i < 1000; i += 1) shared.recordJoinFailure(socket(), null);
+    assert.deepEqual(shared.joinThrottled(socket(), null), joinThrottled, 'the default shared backstop is still one thousand');
+
+    const clampedKey = new ClientBudgets({ join: { limit: 0 } });
+    clampedKey.recordJoinFailure(socket(), 'A');
+    assert.deepEqual(clampedKey.joinThrottled(socket(), 'A'), joinThrottled, 'a zero keyed limit behaves as one');
+    const clampedConnection = new ClientBudgets({ join: { connectionLimit: 0 } });
+    const clampedConnectionClient = socket();
+    clampedConnection.recordJoinFailure(clampedConnectionClient, null);
+    assert.deepEqual(clampedConnection.joinThrottled(clampedConnectionClient, null), {
+      allowed: false, reason: REASONS.JOIN_THROTTLED, notify: false, close: true
+    }, 'a zero connection limit behaves as one');
+    const clampedShared = new ClientBudgets({ join: { sharedLimit: 0 } });
+    clampedShared.recordJoinFailure(socket(), null);
+    assert.deepEqual(clampedShared.joinThrottled(socket(), null), joinThrottled, 'a zero shared limit behaves as one');
+  });
+});
+
 describe('ClientBudgets preference budget', () => {
   const preferenceFlood = {
     allowed: false, reason: REASONS.PREFERENCE_FLOOD, notify: false, close: false

@@ -9,6 +9,13 @@ const MESSAGE_REFILL_PER_SECOND = 100;
 const MESSAGE_CLOSE_AFTER_STRIKES = 400;
 const DEFAULT_MAX_KEYS = 10_000;
 const MESSAGE_IDLE_MS = 5 * 60 * 1000;
+// Guess budget, one window per client key. With no trustworthy client address the key is null: each connection
+// then has its own window (and is closed once it runs out), and every keyless connection also draws on one much
+// larger server-wide backstop, so reconnecting still cannot reset the budget without limit.
+const JOIN_LIMIT = 60;
+const CONNECTION_JOIN_LIMIT = 60;
+const SHARED_JOIN_LIMIT = 1000;
+const JOIN_WINDOW_MS = 60_000;
 const SOCKETS_PER_KEY = 30;
 const MAX_SOCKETS = 2000;
 const ROOMS_PER_CLIENT = 5;
@@ -37,12 +44,18 @@ function rejection(reason) {
 }
 
 class ClientBudgets {
-  constructor({ now = Date.now, message = {}, create = {}, preference = {}, sockets = {}, bounds = {} } = {}) {
+  constructor({ now = Date.now, message = {}, join = {}, create = {}, preference = {}, sockets = {}, bounds = {} } = {}) {
     this.now = now;
     this.message = {
       burst: Math.max(1, message.burst ?? MESSAGE_BURST),
       refillPerSecond: Math.max(0, message.refillPerSecond ?? MESSAGE_REFILL_PER_SECOND),
       closeAfterStrikes: Math.max(1, message.closeAfterStrikes ?? MESSAGE_CLOSE_AFTER_STRIKES)
+    };
+    this.join = {
+      limit: Math.max(1, join.limit ?? JOIN_LIMIT),
+      connectionLimit: Math.max(1, join.connectionLimit ?? CONNECTION_JOIN_LIMIT),
+      sharedLimit: Math.max(1, join.sharedLimit ?? SHARED_JOIN_LIMIT),
+      windowMs: Math.max(1, join.windowMs ?? JOIN_WINDOW_MS)
     };
     this.create = {
       roomsPerClient: Math.max(1, create.roomsPerClient ?? ROOMS_PER_CLIENT),
@@ -65,6 +78,9 @@ class ClientBudgets {
     };
     this.socketMessageBudgets = new WeakMap();
     this.keyedMessageBudgets = new Map();
+    this.joinWindows = new Map();
+    this.keylessJoinWindows = new WeakMap();
+    this.sharedJoinWindow = null;
     this.createWindows = new Map();
     this.preferenceBudgets = new WeakMap();
     this.serverCreateBudget = null;
@@ -143,6 +159,45 @@ class ClientBudgets {
     };
   }
 
+  // Join guess checks are pure: the adapter records a failure only after the attempt actually failed, and a
+  // throttled client tells a real room code from an invented one no sooner than before. A keyless connection is
+  // throttled by either its own window (which closes it) or the shared backstop (which does not, so one
+  // connection cannot drain the server-wide budget and leave every other keyless client locked out).
+  joinThrottled(socket, key = null) {
+    const now = this.now();
+    if (key != null) {
+      const window = this.liveJoinWindow(this.joinWindows.get(key), now);
+      if (window && window.count >= this.join.limit) return rejection(REASONS.JOIN_THROTTLED);
+      return { allowed: true };
+    }
+    const connectionWindow = this.liveJoinWindow(this.keylessJoinWindows.get(socket), now);
+    const close = Boolean(connectionWindow && connectionWindow.count >= this.join.connectionLimit);
+    const sharedWindow = this.liveJoinWindow(this.sharedJoinWindow, now);
+    if (close || (sharedWindow && sharedWindow.count >= this.join.sharedLimit)) {
+      return { ...rejection(REASONS.JOIN_THROTTLED), close };
+    }
+    return { allowed: true };
+  }
+
+  // A keyed failure counts only its own window; a keyless failure counts both the connection's window and the
+  // server-wide backstop. The adapter calls this for join and resume failures alike, so probing either handler
+  // draws on the same budget.
+  recordJoinFailure(socket, key = null) {
+    const now = this.now();
+    if (key != null) {
+      let window = this.liveJoinWindow(this.joinWindows.get(key), now);
+      if (!window) {
+        this.makeRoomForJoinKey(now);
+        window = { count: 0, windowStart: now };
+        this.joinWindows.set(key, window);
+      }
+      window.count += 1;
+      return;
+    }
+    this.sharedJoinWindow = this.nextJoinWindow(this.sharedJoinWindow, now);
+    this.keylessJoinWindows.set(socket, this.nextJoinWindow(this.keylessJoinWindows.get(socket), now));
+  }
+
   // Preference toggles are socket-scoped: the adapter drops repeats of the current value before asking, so every
   // call here is a change worth a token. A refused check still commits the refill, matching the old budget.
   allowPreferenceChange(socket) {
@@ -184,8 +239,10 @@ class ClientBudgets {
   // never reaches the bound is still swept, so a key that never returns does not hold memory forever.
   sweep(now = this.now()) {
     this.pruneExpiredMessageKeys(now);
+    this.pruneExpiredJoinKeys(now);
     this.pruneExpiredCreateKeys(now);
     while (this.keyedMessageBudgets.size > this.bounds.maxKeys) this.evictOldestMessageKey();
+    while (this.joinWindows.size > this.bounds.maxKeys) this.evictOldestJoinKey();
     while (this.createWindows.size > this.bounds.maxKeys) this.evictOldestCreateKey();
   }
 
@@ -228,6 +285,40 @@ class ClientBudgets {
 
   messageKeyExpired(budget, now) {
     return now - budget.at >= this.bounds.messageIdleMs || now < budget.at;
+  }
+
+  // Join windows expire by their own rule, not the message idle bound. The map is bounded like the others:
+  // prune what has already expired, then drop the oldest so the newest failure is still counted.
+  makeRoomForJoinKey(now) {
+    if (this.joinWindows.size < this.bounds.maxKeys) return;
+    this.pruneExpiredJoinKeys(now);
+    while (this.joinWindows.size >= this.bounds.maxKeys) this.evictOldestJoinKey();
+  }
+
+  pruneExpiredJoinKeys(now) {
+    for (const [key, window] of this.joinWindows) {
+      if (this.joinWindowExpired(window, now)) this.joinWindows.delete(key);
+    }
+  }
+
+  evictOldestJoinKey() {
+    this.joinWindows.delete(this.joinWindows.keys().next().value);
+  }
+
+  liveJoinWindow(window, now) {
+    if (!window || this.joinWindowExpired(window, now)) return null;
+    return window;
+  }
+
+  nextJoinWindow(window, now) {
+    if (!window || this.joinWindowExpired(window, now)) return { count: 1, windowStart: now };
+    window.count += 1;
+    return window;
+  }
+
+  // A window that has fully elapsed or whose start lies in the future starts over on the next failure.
+  joinWindowExpired(window, now) {
+    return now - window.windowStart >= this.join.windowMs || now < window.windowStart;
   }
 
   // The create map is bounded the same way as the message map: prune what has already expired, then drop the
