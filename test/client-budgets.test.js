@@ -230,6 +230,67 @@ describe('ClientBudgets create budget', () => {
   });
 });
 
+describe('ClientBudgets preference budget', () => {
+  const preferenceFlood = {
+    allowed: false, reason: REASONS.PREFERENCE_FLOOD, notify: false, close: false
+  };
+
+  test('a preference burst is spent one change at a time and then refused with preference-flood', () => {
+    const budgets = new ClientBudgets({ now: () => 1_000_000, preference: { burst: 2, refillPerSecond: 0 } });
+    const client = socket();
+    assert.deepEqual(budgets.allowPreferenceChange(client), { allowed: true });
+    assert.deepEqual(budgets.allowPreferenceChange(client), { allowed: true });
+    assert.deepEqual(budgets.allowPreferenceChange(client), preferenceFlood);
+    assert.equal(REASONS.PREFERENCE_FLOOD, 'preference-flood');
+  });
+
+  test('refill follows the injected clock, and a socket that goes quiet recovers', () => {
+    let now = 1_000_000;
+    const budgets = new ClientBudgets({ now: () => now, preference: { burst: 2, refillPerSecond: 1 } });
+    const client = socket();
+    assert.equal(budgets.allowPreferenceChange(client).allowed, true);
+    assert.equal(budgets.allowPreferenceChange(client).allowed, true);
+    assert.equal(budgets.allowPreferenceChange(client).allowed, false, 'the burst is spent');
+    now += 999;
+    assert.equal(budgets.allowPreferenceChange(client).allowed, false, 'a partial token is not a token');
+    now += 1;
+    assert.equal(budgets.allowPreferenceChange(client).allowed, true, 'one second buys one change');
+    now += 5_000;
+    assert.deepEqual(budgets.allowPreferenceChange(client), { allowed: true }, 'a quiet socket refills in full');
+  });
+
+  test('each socket has its own preference budget, and a refused check spends no token', () => {
+    let now = 1_000_000;
+    const budgets = new ClientBudgets({ now: () => now, preference: { burst: 1, refillPerSecond: 1 } });
+    const first = socket();
+    const second = socket();
+    assert.equal(budgets.allowPreferenceChange(first).allowed, true);
+    assert.equal(budgets.allowPreferenceChange(first).allowed, false, 'the first socket is empty');
+    assert.equal(budgets.allowPreferenceChange(second).allowed, true, 'another socket starts with its own burst');
+    now += 1_000;
+    assert.equal(budgets.allowPreferenceChange(first).allowed, true, 'the refused check did not lose the refill');
+  });
+
+  test('the defaults keep the previous preference burst and refill rate', () => {
+    let now = 1_000_000;
+    const defaults = new ClientBudgets({ now: () => now });
+    const client = socket();
+    for (let i = 0; i < 5; i += 1) assert.equal(defaults.allowPreferenceChange(client).allowed, true);
+    assert.deepEqual(defaults.allowPreferenceChange(client), preferenceFlood, 'the default burst is still five');
+    now += 499;
+    assert.deepEqual(defaults.allowPreferenceChange(client), preferenceFlood, 'a partial token is not a token');
+    now += 1;
+    assert.deepEqual(defaults.allowPreferenceChange(client), { allowed: true }, 'the default refill is two per second');
+    now += 1_000;
+    assert.deepEqual(defaults.allowPreferenceChange(client), { allowed: true }, 'and it keeps refilling');
+
+    const clamped = new ClientBudgets({ now: () => 1_000_000, preference: { burst: 0, refillPerSecond: -1 } });
+    const clampedClient = socket();
+    assert.equal(clamped.allowPreferenceChange(clampedClient).allowed, true, 'a zero burst behaves as one');
+    assert.deepEqual(clamped.allowPreferenceChange(clampedClient), preferenceFlood, 'a negative refill behaves as zero');
+  });
+});
+
 describe('ClientBudgets socket caps', () => {
   const socketLimit = {
     allowed: false, reason: REASONS.SOCKET_LIMIT, notify: false, close: false

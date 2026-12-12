@@ -1127,9 +1127,9 @@ describe('Resume tokens are compared safely (P1-2)', () => {
 
 describe('Preference messages are not an amplifier (P1-1)', () => {
   const mk = () => ({ readyState: 1, sent: [], send(raw) { this.sent.push(JSON.parse(raw)); } });
-  const setup = (mode = 'competitive') => {
+  const setup = (mode = 'competitive', options = {}) => {
     let now = 1_000_000;
-    const rm = new RoomManager({ now: () => now, random: rng(31), idleLimitMs: 1e12 });
+    const rm = new RoomManager({ now: () => now, random: rng(31), idleLimitMs: 1e12, ...options });
     const host = mk(), a = mk(), b = mk();
     [host, a, b].forEach(socket => rm.connect(socket));
     rm.receive(host, JSON.stringify({ type: 'room.create', mode }));
@@ -1148,6 +1148,52 @@ describe('Preference messages are not an amplifier (P1-1)', () => {
     for (let i = 0; i < 150; i += 1) t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: false }));
     assert.equal(t.calls.count, 0, 'identical preference messages must not fan out to every seat');
     assert.equal(t.a.sent.filter(m => m.type === 'preferences.updated').length, 150, 'the sender still gets its acknowledgement');
+  });
+
+  test('repeating the current preference spends no budget, so the next real change still gets through', () => {
+    const budgets = new ClientBudgets({ now: () => 1_000_000, preference: { burst: 1, refillPerSecond: 0 } });
+    const t = setup('competitive', { budgets });
+    for (let i = 0; i < 150; i += 1) t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: false }));
+    assert.equal(t.calls.count, 0, 'a repeat never broadcasts');
+    assert.equal(t.a.sent.some(m => m.code === 'RATE_LIMITED'), false, 'a repeat never draws on the budget');
+    t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: true }));
+    assert.equal(t.calls.count, 1, 'the first real change spends the only token and broadcasts');
+    t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: false }));
+    assert.equal(t.a.sent.at(-1).code, 'RATE_LIMITED', 'the next real change is refused');
+    assert.equal(t.a.sent.at(-1).message, 'You are changing settings too quickly.', 'the refusal keeps its existing copy');
+    assert.equal(t.calls.count, 1, 'a refused toggle does not broadcast');
+  });
+
+  test('spectators are budgeted like players, and repeating their current preference is free', () => {
+    const budgets = new ClientBudgets({ now: () => 1_000_000, preference: { burst: 2, refillPerSecond: 0 } });
+    const t = setup('competitive', { budgets });
+    const viewer = mk();
+    t.rm.connect(viewer);
+    t.rm.receive(viewer, JSON.stringify({ type: 'room.join', code: t.room.code, spectate: true, reducedMotion: true }));
+    for (let i = 0; i < 10; i += 1) {
+      viewer.sent.length = 0;
+      t.rm.receive(viewer, JSON.stringify({ type: 'client.preferences', reducedMotion: true }));
+      assert.equal(viewer.sent.at(-1).type, 'preferences.updated', 'a repeated spectator preference is acknowledged');
+      assert.equal(viewer.sent.some(m => m.code === 'RATE_LIMITED'), false, 'a repeat never draws on the budget');
+    }
+    for (const reducedMotion of [false, true]) {
+      viewer.sent.length = 0;
+      t.rm.receive(viewer, JSON.stringify({ type: 'client.preferences', reducedMotion }));
+      assert.equal(viewer.sent.at(-1).type, 'preferences.updated', 'an allowed spectator toggle is acknowledged');
+    }
+    viewer.sent.length = 0;
+    t.rm.receive(viewer, JSON.stringify({ type: 'client.preferences', reducedMotion: false }));
+    assert.equal(viewer.sent.at(-1).code, 'RATE_LIMITED', 'the spectator budget is spent');
+    assert.equal(viewer.sent.at(-1).message, 'You are changing settings too quickly.', 'the spectator refusal keeps its existing copy');
+  });
+
+  test('the removed preference-budget knobs cannot alter the default limits', () => {
+    const t = setup('competitive', { preferenceBurst: 1, preferenceRefillPerSecond: 0 });
+    for (let i = 0; i < 5; i += 1) t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: i % 2 === 0 }));
+    assert.equal(t.calls.count, 5, 'the default burst, not the old knob, applies');
+    t.rm.receive(t.a, JSON.stringify({ type: 'client.preferences', reducedMotion: false }));
+    assert.equal(t.a.sent.at(-1).code, 'RATE_LIMITED', 'the sixth change is still refused');
+    assert.equal(t.calls.count, 5, 'the refused change does not broadcast');
   });
 
   test('toggling is rate limited, and what gets through still reaches every seat', () => {

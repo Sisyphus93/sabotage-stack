@@ -16,6 +16,10 @@ const ROOM_CREATE_LIMIT = 10;
 const ROOM_CREATE_WINDOW_MS = 10 * 60 * 1000;
 const ROOM_CREATE_BURST = 10;
 const ROOM_CREATE_REFILL_PER_MINUTE = 30;
+// A real client changes its motion preference when the OS setting or the menu changes, a handful of times per
+// session. Anything faster is either a fight over the toggle or an attempt to amplify traffic.
+const PREFERENCE_BURST = 5;
+const PREFERENCE_REFILL_PER_SECOND = 2;
 
 // Stable reason codes shared by every budget family. Adapters map them to wire codes and copy; no adapter
 // should have to guess a string. The enum is frozen so a new reason cannot be added by accident at a call site.
@@ -33,7 +37,7 @@ function rejection(reason) {
 }
 
 class ClientBudgets {
-  constructor({ now = Date.now, message = {}, create = {}, sockets = {}, bounds = {} } = {}) {
+  constructor({ now = Date.now, message = {}, create = {}, preference = {}, sockets = {}, bounds = {} } = {}) {
     this.now = now;
     this.message = {
       burst: Math.max(1, message.burst ?? MESSAGE_BURST),
@@ -47,6 +51,10 @@ class ClientBudgets {
       burst: Math.max(1, create.burst ?? ROOM_CREATE_BURST),
       refillPerMinute: Math.max(0, create.refillPerMinute ?? ROOM_CREATE_REFILL_PER_MINUTE)
     };
+    this.preference = {
+      burst: Math.max(1, preference.burst ?? PREFERENCE_BURST),
+      refillPerSecond: Math.max(0, preference.refillPerSecond ?? PREFERENCE_REFILL_PER_SECOND)
+    };
     this.sockets = {
       perKey: Math.max(1, sockets.perKey ?? SOCKETS_PER_KEY),
       total: Math.max(1, sockets.total ?? MAX_SOCKETS)
@@ -58,6 +66,7 @@ class ClientBudgets {
     this.socketMessageBudgets = new WeakMap();
     this.keyedMessageBudgets = new Map();
     this.createWindows = new Map();
+    this.preferenceBudgets = new WeakMap();
     this.serverCreateBudget = null;
     this.openSocketCount = 0;
     this.socketsByKey = new Map();
@@ -132,6 +141,21 @@ class ClientBudgets {
       notify: socketBudget.strikes === 1,
       close: socketBudget.strikes >= this.message.closeAfterStrikes
     };
+  }
+
+  // Preference toggles are socket-scoped: the adapter drops repeats of the current value before asking, so every
+  // call here is a change worth a token. A refused check still commits the refill, matching the old budget.
+  allowPreferenceChange(socket) {
+    const now = this.now();
+    let budget = this.preferenceBudgets.get(socket);
+    if (!budget) {
+      budget = { tokens: this.preference.burst, at: now };
+      this.preferenceBudgets.set(socket, budget);
+    }
+    this.refill(budget, this.preference.burst, this.preference.refillPerSecond, now);
+    if (budget.tokens < 1) return rejection(REASONS.PREFERENCE_FLOOD);
+    budget.tokens -= 1;
+    return { allowed: true };
   }
 
   // The upgrade adapter asks before accepting and commits only once the socket is open. Keyless sockets check

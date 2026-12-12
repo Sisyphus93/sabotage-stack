@@ -27,10 +27,6 @@ const JOIN_FAILURE_LIMIT = 60;
 const CONNECTION_JOIN_FAILURE_LIMIT = 60;
 const SHARED_JOIN_FAILURE_LIMIT = 1000;
 const JOIN_FAILURE_WINDOW_MS = 60_000;
-// A real client changes its motion preference when the OS setting or the menu changes, a handful of times per
-// session. Anything faster is either a fight over the toggle or an attempt to amplify traffic.
-const PREFERENCE_BURST = 5;
-const PREFERENCE_REFILL_PER_SECOND = 2;
 // Shared buckets are pruned by age; a stale entry is only ever a few hundred bytes and is dropped on write.
 const JOIN_FAILURE_MAX_KEYS = 10_000;
 const SHARED_CLIENT_KEY = '__shared__';
@@ -68,7 +64,7 @@ function safeSendRaw(socket, text) {
 }
 
 class RoomManager {
-  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, budgets = null, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS, preferenceBurst = PREFERENCE_BURST, preferenceRefillPerSecond = PREFERENCE_REFILL_PER_SECOND } = {}) {
+  constructor({ now = Date.now, random = Math.random, randomBytes = crypto.randomBytes, idleLimitMs = IDLE_LIMIT_MS, abandonedLimitMs = ABANDONED_LIMIT_MS, onClose = null, onError = null, maxRoomErrors = MAX_CONSECUTIVE_ROOM_ERRORS, maxRooms = MAX_ROOMS, budgets = null, joinFailureLimit = JOIN_FAILURE_LIMIT, connectionJoinFailureLimit = CONNECTION_JOIN_FAILURE_LIMIT, sharedJoinFailureLimit = SHARED_JOIN_FAILURE_LIMIT, joinFailureWindowMs = JOIN_FAILURE_WINDOW_MS } = {}) {
     this.now = now;
     this.random = random;
     this.randomBytes = randomBytes;
@@ -86,9 +82,6 @@ class RoomManager {
     this.sharedJoinFailureLimit = Math.max(1, sharedJoinFailureLimit);
     this.joinFailures = new Map();
     this.connectionJoinFailures = new WeakMap();
-    this.preferenceBurst = Math.max(1, preferenceBurst);
-    this.preferenceRefillPerSecond = Math.max(0, preferenceRefillPerSecond);
-    this.preferenceBudgets = new WeakMap();
     this.clientKeys = new WeakMap();
     this.rooms = new Map();
     this.sessions = new Map();
@@ -192,19 +185,6 @@ class RoomManager {
     let count = 0;
     for (const room of this.rooms.values()) if (room.ownerKey === key) count += 1;
     return count;
-  }
-
-  // Only a message that actually changes the stored preference draws on this budget, so a client that repeats
-  // its current setting forever is free (it costs one reply and no broadcast) while a toggle loop is stopped.
-  allowPreferenceChange(socket) {
-    const now = this.now();
-    let budget = this.preferenceBudgets.get(socket);
-    if (!budget) { budget = { tokens: this.preferenceBurst, at: now }; this.preferenceBudgets.set(socket, budget); }
-    const elapsed = Math.max(0, now - budget.at) / 1000;
-    budget.tokens = Math.min(this.preferenceBurst, budget.tokens + elapsed * this.preferenceRefillPerSecond);
-    budget.at = now;
-    if (budget.tokens >= 1) { budget.tokens -= 1; return true; }
-    return false;
   }
 
   receive(socket, raw) {
@@ -330,7 +310,7 @@ class RoomManager {
     if (message.spectate === true) {
       this.pruneSpectators(room, now);
       if (room.spectators.length >= MAX_SPECTATORS) return this.error(socket, 'SPECTATORS_FULL', 'This room has reached its spectator limit.');
-      const spectator = { id: this.newId(), token: this.newToken(), socket, connected: true, disconnectedAt: null };
+      const spectator = { id: this.newId(), token: this.newToken(), socket, connected: true, disconnectedAt: null, reducedMotion: Boolean(message.reducedMotion) };
       room.spectators.push(spectator);
       room.lastActivityAt = now;
       this.sessions.set(socket, { roomCode: code, role: 'spectator', spectatorId: spectator.id });
@@ -352,31 +332,42 @@ class RoomManager {
     this.publishAdmission(room, socket, { type: 'room.joined', code, role: 'player', playerId: player.id, resumeToken: player.token });
   }
 
+  // The handler calls this only after the no-op check, so repeating a stored value never draws a token. The
+  // verdict is mapped here because the wire copy belongs to the adapter, not the budget module.
+  tryPreferenceChange(socket) {
+    const verdict = this.budgets.allowPreferenceChange(socket);
+    if (verdict.allowed) return true;
+    if (verdict.reason === REASONS.PREFERENCE_FLOOD) this.error(socket, 'RATE_LIMITED', 'You are changing settings too quickly.');
+    return false;
+  }
+
   updateClientPreferences(socket, message) {
     const session = this.sessions.get(socket);
     if (!session) return this.error(socket, 'NOT_IN_ROOM', 'Join a room before updating preferences.');
     const room = this.rooms.get(session.roomCode);
     if (!room) return this.error(socket, 'ROOM_NOT_FOUND', 'That room is no longer available.');
     const reducedMotion = Boolean(message.reducedMotion);
-    if (session.role === 'spectator') {
-      safeSend(socket, { type: 'preferences.updated', reducedMotion });
-      return;
-    }
-    const player = session.role === 'host' ? null : room.players.find(item => item.id === session.playerId);
-    if (session.role !== 'host' && !player) return this.error(socket, 'PLAYER_INACTIVE', 'The player is no longer in this room.');
+    const seat = session.role === 'spectator'
+      ? room.spectators.find(item => item.id === session.spectatorId)
+      : session.role === 'host' ? room.host : room.players.find(item => item.id === session.playerId);
+    if (session.role === 'player' && !seat) return this.error(socket, 'PLAYER_INACTIVE', 'The player is no longer in this room.');
     // Repeating the current setting is a no-op: it answers the sender, but it must not broadcast the whole room
     // state to every seat and must not count as activity, which is what made this a 1,300x amplifier.
-    const current = session.role === 'host' ? room.host.reducedMotion : player.reducedMotion;
-    if (Boolean(current) === reducedMotion) {
+    if (seat && Boolean(seat.reducedMotion) === reducedMotion) {
       safeSend(socket, { type: 'preferences.updated', reducedMotion });
       return;
     }
-    if (!this.allowPreferenceChange(socket)) return this.error(socket, 'RATE_LIMITED', 'You are changing settings too quickly.');
+    if (!this.tryPreferenceChange(socket)) return;
+    if (session.role === 'spectator') {
+      if (seat) seat.reducedMotion = reducedMotion;
+      safeSend(socket, { type: 'preferences.updated', reducedMotion });
+      return;
+    }
     if (session.role === 'host') {
       room.host.reducedMotion = reducedMotion;
       if (room.engine) room.engine.motionPrefersReduced = reducedMotion;
     } else {
-      player.reducedMotion = reducedMotion;
+      seat.reducedMotion = reducedMotion;
     }
     room.lastActivityAt = this.now();
     safeSend(socket, { type: 'preferences.updated', reducedMotion });
@@ -432,6 +423,7 @@ class RoomManager {
           role = 'spectator'; spectatorId = spectator.id;
           this.detachSuperseded(spectator.socket, socket);
           spectator.connected = true; spectator.socket = socket; spectator.disconnectedAt = null;
+          if (typeof message.reducedMotion === 'boolean') spectator.reducedMotion = message.reducedMotion;
         }
       }
     }
