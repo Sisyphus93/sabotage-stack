@@ -5,6 +5,7 @@ const { RoundEngine } = require('./round-engine');
 const { ClientBudgets, REASONS } = require('./client-budgets');
 const Replication = require('../shared/room-replication');
 const { sharedHistoryPrefixLength } = require('./publication-history');
+const { safeSend, safeSendRaw } = require('./socket-send');
 
 const MAX_PLAYERS = 6;
 const MAX_SPECTATORS = 16;
@@ -35,21 +36,6 @@ function uniqueDisplayName(value, players) {
     if (!keys.has(candidate.normalize('NFKC').toLocaleLowerCase('en'))) return candidate;
   }
   return `Player ${players.length + 1}`.slice(0, 12);
-}
-
-function safeSend(socket, message) {
-  return safeSendRaw(socket, JSON.stringify(message));
-}
-
-// The same guard, for a text that was serialised once for many recipients.
-function safeSendRaw(socket, text) {
-  if (!socket || typeof socket.send !== 'function' || socket.readyState === 2 || socket.readyState === 3) return false;
-  try {
-    socket.send(text);
-    return true;
-  } catch (_) {
-    return false;
-  }
 }
 
 class RoomManager {
