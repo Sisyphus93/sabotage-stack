@@ -51,11 +51,13 @@ test('closed and failing sockets do not stop delivery to the other seats', () =>
   const closed = recordingSocket();
   closed.readyState = 3;
   const failing = { readyState: 1, send() { throw new Error('gone'); } };
-  room.spectators.push({ connected: true, socket: closed }, { connected: true, socket: failing });
+  const last = recordingSocket();
+  room.spectators.push({ connected: true, socket: closed }, { connected: true, socket: failing }, { connected: true, socket: last });
 
   const state = publisher.publish(room);
   assert.deepEqual(room.hostSocket.sent, [{ type: 'room.state', state }]);
   assert.deepEqual(closed.sent, []);
+  assert.deepEqual(last.sent, [{ type: 'room.state', state }]);
 });
 
 test('publication after a baseline sends a delta that reconstructs the new baseline', () => {

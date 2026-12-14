@@ -6,10 +6,10 @@ const { safeSendRaw } = require('./socket-send');
 
 // One serialisation, however many seats. A socket awaiting its admission baseline
 // is only withheld from publication packets; events still reach it.
-function sendRoomWide(room, message, suppressed) {
+function sendRoomWide(room, message, suppressedSockets) {
   const text = JSON.stringify(message);
   const send = socket => {
-    if (suppressed && suppressed.has(socket)) return;
+    if (suppressedSockets && suppressedSockets.has(socket)) return;
     safeSendRaw(socket, text);
   };
   send(room.host.socket);
@@ -38,6 +38,10 @@ class RoomPublisher {
     return publication;
   }
 
+  #publishIfUnchanged(room, publication, revision) {
+    if (publication.revision === revision) this.publish(room);
+  }
+
   baseline(room) {
     const publication = this.#publications.get(room);
     return publication ? publication.baseline : null;
@@ -60,7 +64,7 @@ class RoomPublisher {
     const publication = this.#publicationOf(room);
     const revision = publication.revision;
     const result = mutate();
-    if (publication.revision === revision) this.publish(room);
+    this.#publishIfUnchanged(room, publication, revision);
     return result;
   }
 
@@ -70,7 +74,7 @@ class RoomPublisher {
     const revision = publication.revision;
     try {
       update();
-      if (publication.revision === revision) this.publish(room);
+      this.#publishIfUnchanged(room, publication, revision);
       safeSendRaw(socket, JSON.stringify({ ...packet, state: publication.baseline }));
       return publication.baseline;
     } finally {
