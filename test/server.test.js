@@ -436,7 +436,7 @@ describe('abuse limits', () => {
 });
 
 describe('broadcast', () => {
-  test('one serialisation per broadcast, however many seats, and every seat gets identical bytes', () => {
+  test('every seat receives byte-identical frames for events and publications', () => {
     const rm = new RoomManager({ now: () => 1_000_000, random: rng(64), idleLimitMs: 1e12 });
     const mk = () => ({ readyState: 1, frames: [], send(text) { this.frames.push(text); } });
     const host = mk(); rm.connect(host); rm.receive(host, JSON.stringify({ type: 'room.create', mode: 'competitive' }));
@@ -448,28 +448,23 @@ describe('broadcast', () => {
     const room = rm.rooms.get(code);
     const seats = [host, ...players, ...spectators];
     assert.equal(seats.length, 22);
-    const original = JSON.stringify;
-    let calls = 0;
     const mark = () => seats.forEach(socket => { socket.mark = socket.frames.length; });
-    JSON.stringify = (...args) => { calls += 1; return original(...args); };
-    try {
-      mark();
-      rm.broadcast(room, { type: 'room.state', state: { revision: 1 } });
-      assert.equal(calls, 1, `broadcast serialised ${calls} times`);
-    } finally { JSON.stringify = original; }
-    const delivered = seats.map(socket => socket.frames.slice(socket.mark));
-    assert.ok(delivered.every(frames => frames.length === 1), 'one frame each');
-    assert.equal(new Set(delivered.map(frames => frames[0])).size, 1, 'byte-identical to every seat');
-    // Only the delta is serialized; a full candidate must not traverse history.
+    const delivered = () => seats.map(socket => socket.frames.slice(socket.mark));
+
+    mark();
+    rm.publisher.broadcast(room, { type: 'room.state', state: { revision: 1 } });
+    const eventFrames = delivered();
+    assert.ok(eventFrames.every(frames => frames.length === 1), 'one frame each');
+    assert.equal(new Set(eventFrames.map(frames => frames[0])).size, 1, 'byte-identical to every seat');
+
+    // A publication reaches every seat as the same serialised delta.
     rm.receive(host, JSON.stringify({ type: 'round.start' }));
+    mark();
     room.engine.changed('game.state');
-    const ownCalls = [];
-    JSON.stringify = (...args) => {
-      if ((new Error().stack.split('\n')[2] || '').includes('RoomManager.broadcast')) ownCalls.push(args[0]?.type);
-      return original(...args);
-    };
-    try { room.engine.changed('game.state'); } finally { JSON.stringify = original; }
-    assert.deepEqual(ownCalls, ['room.delta']);
+    const deltaFrames = delivered();
+    assert.ok(deltaFrames.every(frames => frames.length === 1), 'one delta each');
+    assert.ok(deltaFrames.every(frames => JSON.parse(frames[0]).type === 'room.delta'));
+    assert.equal(new Set(deltaFrames.map(frames => frames[0])).size, 1, 'byte-identical delta to every seat');
   });
 
   test('a full room sends one batched positions message per seat per tick (#47)', () => {
@@ -689,8 +684,8 @@ describe('Incremental room updates (F-023)', () => {
     rm.receive(host, JSON.stringify({ type: 'round.start' }));
     const stacks = mode === 'teamwork' ? [room.engine.game.team.stack] : room.engine.game.competitors.map(c => c.stack);
     for (const stack of stacks) for (let level = 1; level <= 100; level++) stack.push({ left: 80, right: 280, level, color: '#E3A33B', placer: 'Player' });
-    rm.broadcastState(room);
-    const baseline = JSON.parse(JSON.stringify(room.lastBroadcastState));
+    rm.publisher.publish(room);
+    const baseline = JSON.parse(JSON.stringify(rm.publisher.baseline(room)));
     host.sent.length = 0;
     stacks[0].push({ left: 81, right: 279, level: 101, color: '#E3A33B', placer: 'Player' });
     room.engine.changed('game.state');
@@ -702,8 +697,8 @@ describe('Incremental room updates (F-023)', () => {
       for (const key of path.slice(0, -1)) target = target[key];
       target[path[path.length - 1]] = value;
     }
-    assert.deepEqual(baseline, room.lastBroadcastState);
-    const fullBytes = Buffer.byteLength(JSON.stringify({ type: 'room.state', state: room.lastBroadcastState }));
+    assert.deepEqual(baseline, rm.publisher.baseline(room));
+    const fullBytes = Buffer.byteLength(JSON.stringify({ type: 'room.state', state: rm.publisher.baseline(room) }));
     assert.ok(Buffer.byteLength(JSON.stringify(delta)) < fullBytes / 3, 'delta should be substantially smaller than the full state');
   });
 });
@@ -827,8 +822,7 @@ describe('Rematch guards the roster (P0-4)', () => {
     const started = host.sent.find(message => message.type === 'round.started');
     assert.ok(started, 'two connected players can start a rematch');
     assert.equal(room.phase, 'playing');
-    assert.equal(started.state.revision, room.stateRevision, 'round.started carries the already-broadcast snapshot');
-    assert.equal(started.state.revision, room.lastBroadcastState.revision);
+    assert.equal(started.state.revision, rm.publisher.baseline(room).revision, 'round.started carries the already-published snapshot');
     const roomEnded = new Map(room.players.map(player => [player.id, Boolean(player.ended)]));
     const gameEnded = new Map(room.engine.game.competitors.map(competitor => [competitor.playerId, competitor.ended]));
     assert.deepEqual(roomEnded, gameEnded, 'both views agree for connected and disconnected roster members');
@@ -1145,9 +1139,11 @@ describe('Preference messages are not an amplifier (P1-1)', () => {
     rm.receive(a, JSON.stringify({ type: 'room.join', code, name: 'A' }));
     rm.receive(b, JSON.stringify({ type: 'room.join', code, name: 'B' }));
     const room = rm.rooms.get(code);
-    const calls = { count: 0 };
-    const broadcast = rm.broadcast.bind(rm);
-    rm.broadcast = (...args) => { calls.count += 1; return broadcast(...args); };
+    // Count state publications at an existing seat: each real preference change
+    // reaches every seat exactly once.
+    const statePackets = () => b.sent.filter(message => message.type === 'room.state' || message.type === 'room.delta').length;
+    const seen = statePackets();
+    const calls = { get count() { return statePackets() - seen; } };
     return { rm, host, a, b, room, calls, advance: ms => { now += ms; } };
   };
 

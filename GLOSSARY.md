@@ -27,6 +27,14 @@ The misleading second moving block shown during the Double sabotage; it is not t
 **Room**:
 A hosted multiplayer session in which players take part in Teamwork or Competitive rounds and spectators can watch.
 
+**Seat**:
+A host, player, or spectator position in a Room; one connection occupies one Seat at a time.
+_Avoid_: slot, client
+
+**Publication**:
+The Room state at one revision, delivered to its Seats; the published baseline that subsequent deltas apply to.
+_Avoid_: broadcast, snapshot (the unpinned projection)
+
 **Abandoned Room**:
 A Room whose host has disconnected, with no players in it and no connected spectators; nobody is left to come back to it.
 _Avoid_: empty room, dead room
