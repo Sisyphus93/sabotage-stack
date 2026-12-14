@@ -4,12 +4,14 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const Replication = require('../shared/room-replication');
 const { RoomPublisher } = require('../server/room-publisher');
+const { LegacyPublisher } = require('./fixtures/legacy-replication');
 
 function recordingSocket() {
   return {
     readyState: 1,
     sent: [],
-    send(text) { this.sent.push(JSON.parse(text)); }
+    raw: [],
+    send(text) { this.raw.push(text); this.sent.push(JSON.parse(text)); }
   };
 }
 
@@ -75,22 +77,72 @@ test('publication after a baseline sends a delta that reconstructs the new basel
   assert.deepEqual(publisher.baseline(room), next);
 });
 
+test('packets match the frozen legacy publisher across a publication trace', () => {
+  const state = revision => ({
+    revision,
+    code: 'ABCD',
+    players: [{ id: 'a', connected: true }],
+    game: { stack: [{ left: 0, right: 180 }], score: 0 },
+    padding: 'unchanged'.repeat(100)
+  });
+  const { room, publisher } = fixture((target, revision) => ({ ...state(revision), value: target.value }));
+  const legacyRoom = { stateRevision: 0 };
+  const legacyPackets = [];
+  const legacy = Object.assign(new LegacyPublisher(), {
+    snapshot: target => ({ ...state(target.stateRevision), value: target.value }),
+    broadcast: (_target, message) => legacyPackets.push(message)
+  });
+
+  const step = value => {
+    room.value = value;
+    legacyRoom.value = value;
+    room.hostSocket.sent.length = 0;
+    const packet = publisher.publish(room);
+    legacyPackets.length = 0;
+    legacy.broadcastDelta(legacyRoom);
+    assert.deepEqual(room.hostSocket.sent[0], legacyPackets[0]);
+    assert.deepEqual(packet, legacyRoom.lastBroadcastState);
+  };
+
+  step(0);
+  step(1);
+  step(2);
+  assert.deepEqual(publisher.baseline(room), legacyRoom.lastBroadcastState);
+});
+
 test('a Room-wide message is serialised once for every seat', () => {
   let serialisations = 0;
-  const marker = () => ({ toJSON() { serialisations += 1; return 'once'; } });
+  const marker = () => {
+    const value = {};
+    Object.defineProperty(value, 'toJSON', { value() { serialisations += 1; return 'once'; } });
+    return value;
+  };
   const { room, publisher } = fixture((_room, revision) => ({ revision, marker: marker() }));
   room.spectators.push(...Array.from({ length: 19 }, recordingSocket).map(socket => ({ connected: true, socket })));
   const seats = [room.hostSocket, room.playerSocket, room.spectatorSocket, ...room.spectators.slice(1).map(seat => seat.socket)];
   assert.equal(seats.length, 22);
+  const assertIdenticalBytes = () => {
+    const [first] = seats[0].raw;
+    for (const seat of seats) assert.equal(seat.raw.at(-1), first);
+  };
+  const clear = () => { for (const seat of seats) { seat.sent.length = 0; seat.raw.length = 0; } };
 
   publisher.publish(room);
   assert.equal(serialisations, 1);
   for (const seat of seats) assert.equal(seat.sent.length, 1);
+  assertIdenticalBytes();
 
-  for (const seat of seats) seat.sent.length = 0;
+  clear();
   publisher.broadcast(room, { type: 'positions', marker: marker() });
   assert.equal(serialisations, 2);
   for (const seat of seats) assert.deepEqual(seat.sent, [{ type: 'positions', marker: 'once' }]);
+  assertIdenticalBytes();
+
+  clear();
+  room.value = 7;
+  publisher.publish(room);
+  for (const seat of seats) assert.equal(seat.sent[0].type, 'room.delta');
+  assertIdenticalBytes();
 });
 
 test('change publishes only when the mutation did not, and returns its result', () => {

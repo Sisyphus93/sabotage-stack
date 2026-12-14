@@ -2,7 +2,7 @@
 
 const Replication = require('../shared/room-replication');
 const { sharedHistoryPrefixLength } = require('./publication-history');
-const { safeSendRaw } = require('./socket-send');
+const { safeSend, safeSendRaw } = require('./socket-send');
 
 // One serialisation, however many seats. A socket awaiting its admission baseline
 // is only withheld from publication packets; events still reach it.
@@ -75,7 +75,7 @@ class RoomPublisher {
     try {
       update();
       this.#publishIfUnchanged(room, publication, revision);
-      safeSendRaw(socket, JSON.stringify({ ...packet, state: publication.baseline }));
+      safeSend(socket, { ...packet, state: publication.baseline });
       return publication.baseline;
     } finally {
       publication.pendingBaselineSockets.delete(socket);
@@ -84,7 +84,7 @@ class RoomPublisher {
 
   sync(room, socket, fallback) {
     const state = this.baseline(room) || fallback();
-    safeSendRaw(socket, JSON.stringify({ type: 'room.state', state }));
+    safeSend(socket, { type: 'room.state', state });
     return state;
   }
 
