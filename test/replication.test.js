@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { LegacyPublisher, receiveDelta } = require('./fixtures/legacy-replication');
 const { RoomManager } = require('../server/room-manager');
+const { RoomPublisher } = require('../server/room-publisher');
 const copy = value => JSON.parse(JSON.stringify(value));
 function publish(proto, before, after) {
   const publisher = Object.create(proto);
@@ -13,20 +14,49 @@ function publish(proto, before, after) {
   publisher.broadcastDelta(room);
   return { packet, room };
 }
+// The projection mirrors RoomManager: it stamps the revision the publisher is about
+// to publish, so this trace starts at revision 1 like a fresh Room.
+function publishThroughPublisher(beforeState, afterState) {
+  let current = beforeState;
+  let packet = null;
+  const room = {
+    host: { connected: true, socket: { readyState: 1, send(text) { packet = JSON.parse(text); } } },
+    players: [], spectators: []
+  };
+  const publisher = new RoomPublisher((_target, revision) => ({ ...copy(current), revision }));
+  if (beforeState) { publisher.publish(room); packet = null; }
+  current = afterState;
+  publisher.publish(room);
+  return { packet, publisher, room };
+}
+function publishThroughLegacy(beforeState, afterState) {
+  const packets = [];
+  const legacy = Object.assign(new LegacyPublisher(), {
+    snapshot: room => ({ ...copy(room.current), revision: room.stateRevision }),
+    broadcast: (_target, message) => packets.push(message)
+  });
+  const room = { stateRevision: 0 };
+  if (beforeState) { room.current = beforeState; legacy.broadcastState(room); }
+  packets.length = 0;
+  room.current = afterState;
+  legacy.broadcastDelta(room);
+  return { packet: packets[0], state: room.lastBroadcastState };
+}
 const before = { revision: 3, code: 'ABCD', players: [{ id: 'a', connected: true }], game: { stack: [{ left: 0, right: 180 }], score: 0 }, padding: 'unchanged'.repeat(100) };
 const after = { ...copy(before), revision: 4, game: { stack: [...before.game.stack, { left: 20, right: 175 }], score: 1 } };
 test('publisher uses deltas with a baseline and full state only without one', () => {
   for (const [a, b] of [[before, after], [null, before]]) {
-    assert.deepEqual(publish(RoomManager.prototype, a, b), publish(LegacyPublisher.prototype, a, b));
+    const published = publishThroughPublisher(a, b);
+    assert.deepEqual(published.packet, publishThroughLegacy(a, b).packet);
   }
   // Size selection is gone: a delta wins even when a full packet would be smaller.
-  const large = publish(RoomManager.prototype, { revision: 1 }, { revision: 2, game: 'x'.repeat(1000) });
+  const large = publishThroughPublisher({ revision: 1 }, { revision: 2, game: 'x'.repeat(1000) });
   assert.equal(large.packet.type, 'room.delta');
-  assert.deepEqual(Replication.receiveDelta({ revision: 1 }, copy(large.packet)).state, large.room.lastBroadcastState);
-  const { packet, room } = publish(RoomManager.prototype, before, after);
+  assert.deepEqual(Replication.receiveDelta({ revision: 1 }, copy(large.packet)).state, large.publisher.baseline(large.room));
+  const { packet, publisher, room } = publishThroughPublisher(before, after);
   assert.equal(packet.type, 'room.delta');
-  assert.deepEqual(receiveDelta(before, packet), { status: 'apply', state: after });
-  assert.deepEqual(room.lastBroadcastState, after);
+  assert.deepEqual(receiveDelta({ ...copy(before), revision: 1 }, packet), { status: 'apply', state: { ...copy(after), revision: 2 } });
+  assert.deepEqual(publisher.baseline(room), { ...copy(after), revision: 2 });
 });
 
 test('receiver characterization: stale is ignored before malformed changes are checked', () => {
@@ -160,12 +190,14 @@ test('overlapping patch paths cannot mutate the incoming packet, including on re
 });
 
 test('synchronization sends the exact broadcast baseline, not a fresh snapshot', () => {
-  const manager = Object.create(RoomManager.prototype);
+  const manager = new RoomManager({ now: () => 1000 });
   const socket = { readyState: 1, sent: [], send(value) { this.sent.push(JSON.parse(value)); } };
-  const room = { lastBroadcastState: copy(before) };
-  manager.sessions = new Map([[socket, { roomCode: 'ABCD' }]]);
-  manager.rooms = new Map([['ABCD', room]]);
+  manager.connect(socket);
+  manager.createRoom(socket, 'teamwork');
+  const room = [...manager.rooms.values()][0];
+  const baseline = manager.publisher.baseline(room);
+  socket.sent.length = 0;
   manager.snapshot = () => { throw new Error('must not take a fresh snapshot during recovery'); };
   manager.syncState(socket);
-  assert.deepEqual(socket.sent, [{ type: 'room.state', state: before }]);
+  assert.deepEqual(socket.sent, [{ type: 'room.state', state: baseline }]);
 });

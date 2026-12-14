@@ -12,15 +12,15 @@ for (const mode of ['teamwork', 'competitive']) {
     const { manager, room, host } = publicationRoom(mode);
     if (mode === 'teamwork') room.engine.finishTeamRound(1000);
     else room.engine.finishCompetitiveRound(1000);
-    const baseline = copy(room.lastBroadcastState);
+    const baseline = copy(manager.publisher.baseline(room));
     Object.defineProperty(room.engine.game.results, 'players', {
       get() { throw new Error('completed results revisited'); }
     });
     host.sent.length = 0;
     room.engine.changed();
-    assert.deepEqual(Replication.receiveDelta(baseline, host.sent[0]).state, copy(room.lastBroadcastState));
+    assert.deepEqual(Replication.receiveDelta(baseline, host.sent[0]).state, copy(manager.publisher.baseline(room)));
     manager.syncState(host);
-    assert.deepEqual(host.sent.at(-1).state, copy(room.lastBroadcastState));
+    assert.deepEqual(host.sent.at(-1).state, copy(manager.publisher.baseline(room)));
   });
 
   test(`${mode}: disconnect, leave and resume publish no redundant full state`, () => {
@@ -29,7 +29,7 @@ for (const mode of ['teamwork', 'competitive']) {
       const seat = role === 'host' ? host : role === 'player' ? players[0] : room.spectators[0].socket;
       const token = role === 'host' ? room.host.token : role === 'player' ? room.players[0].token : room.spectators[0].token;
       const observer = players[1];
-      let baseline = copy(room.lastBroadcastState);
+      let baseline = copy(manager.publisher.baseline(room));
       const check = () => {
         const packets = observer.sent.filter(packet => packet.type === 'room.delta' || packet.type === 'room.state');
         assert.ok(packets.length > 0);
@@ -66,7 +66,7 @@ for (const mode of ['teamwork', 'competitive']) {
 
   test(`${mode}: published deltas reconstruct authoritative history through resets and rematch`, () => {
     const { manager, room, host, actors, block } = publicationRoom(mode);
-    let baseline = copy(room.lastBroadcastState);
+    let baseline = copy(manager.publisher.baseline(room));
     const check = action => {
       host.sent.length = 0;
       action();
@@ -112,7 +112,7 @@ for (const mode of ['teamwork', 'competitive']) {
 
   test(`${mode}: baseline history is isolated from gameplay and mutable snapshots`, () => {
     const { manager, room, actors } = publicationRoom(mode);
-    const baseline = room.lastBroadcastState;
+    const baseline = manager.publisher.baseline(room);
     const original = copy(baseline);
     const view = manager.snapshot(room);
     const wireActor = mode === 'teamwork' ? view.game.team : view.game.players[0];
@@ -126,7 +126,7 @@ for (const mode of ['teamwork', 'competitive']) {
     actors[0].fallen = actors[0].fallen.slice();
     room.engine.changed();
     assert.deepEqual(copy(baseline), original);
-    assert.deepEqual(copy(room.lastBroadcastState), manager.snapshot(room));
+    assert.deepEqual(copy(manager.publisher.baseline(room)), manager.snapshot(room));
   });
 
   test(`${mode}: admission gives only the newcomer one exact baseline`, () => {
@@ -138,7 +138,7 @@ for (const mode of ['teamwork', 'competitive']) {
     const packets = viewer.sent.filter(packet => packet.state || packet.type === 'room.delta');
     assert.equal(packets.length, 1);
     assert.equal(packets[0].type, 'room.joined');
-    assert.deepEqual(packets[0].state, copy(room.lastBroadcastState));
+    assert.deepEqual(packets[0].state, copy(manager.publisher.baseline(room)));
     assert.ok(host.sent.every(packet => packet.type !== 'room.state'));
     actors[0].perfects++;
     manager.rooms.get(room.code).engine.changed();
@@ -149,7 +149,7 @@ for (const mode of ['teamwork', 'competitive']) {
 
   test(`${mode}: scalar publication and tail append never revisit published history`, () => {
     const { manager, room, host, actors, block } = publicationRoom(mode);
-    let baseline = copy(room.lastBroadcastState);
+    let baseline = copy(manager.publisher.baseline(room));
     // Reading a historical entry (including cloning or full-state serialization)
     // is observable at the authoritative input, not through a mocked collaborator.
     for (const actor of actors) for (const history of [actor.stack, actor.fallen]) {
@@ -169,7 +169,7 @@ for (const mode of ['teamwork', 'competitive']) {
       assert.equal(host.sent[0].type, 'room.delta');
       const result = Replication.receiveDelta(baseline, host.sent[0]);
       assert.equal(result.status, 'apply');
-      assert.deepEqual(result.state, copy(room.lastBroadcastState));
+      assert.deepEqual(result.state, copy(manager.publisher.baseline(room)));
       baseline = result.state;
       manager.syncState(host);
       assert.deepEqual(host.sent.at(-1).state, baseline);
@@ -198,7 +198,7 @@ for (const mode of ['teamwork', 'competitive']) test(`${mode}: lobby player join
   manager.connect(host);
   manager.createRoom(host, mode);
   const room = [...manager.rooms.values()][0];
-  let baseline = copy(room.lastBroadcastState);
+  let baseline = copy(manager.publisher.baseline(room));
   const players = [];
   for (let i = 0; i < 3; i++) {
     const player = socket();

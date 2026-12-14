@@ -3,9 +3,8 @@
 const crypto = require('node:crypto');
 const { RoundEngine } = require('./round-engine');
 const { ClientBudgets, REASONS } = require('./client-budgets');
-const Replication = require('../shared/room-replication');
-const { sharedHistoryPrefixLength } = require('./publication-history');
-const { safeSend, safeSendRaw } = require('./socket-send');
+const { RoomPublisher } = require('./room-publisher');
+const { safeSend } = require('./socket-send');
 
 const MAX_PLAYERS = 6;
 const MAX_SPECTATORS = 16;
@@ -55,6 +54,10 @@ class RoomManager {
     this.rooms = new Map();
     this.sessions = new Map();
     this.roomCounter = 0;
+    // The publisher owns revision, baseline, admission suppression and the single
+    // serialisation Room-wide messages share. Projection stays here, because it
+    // depends on the engine and the Room fields.
+    this.publisher = new RoomPublisher((room, revision) => this.snapshot(room, { publication: true, revision }));
   }
 
   // clientKey is the trusted per-client identity computed by the connection handler (server.js). It stays null
@@ -154,26 +157,26 @@ class RoomManager {
       : session.role === 'spectator' ? (room.spectators.find(item => item.id === session.spectatorId) || {}).socket !== socket
       : (room.players.find(item => item.id === session.playerId) || {}).socket !== socket) return;
     room.lastActivityAt = this.now();
-    const revision = room.stateRevision;
-    if (session.role === 'host') {
-      room.host.connected = false;
-      room.host.socket = null;
-      room.host.disconnectedAt = this.now();
-      room.host.absenceReadyBroadcast = false;
-      if (room.engine) room.engine.hostDisconnected();
-    } else if (session.role === 'spectator') {
-      const spectator = room.spectators.find(item => item.id === session.spectatorId);
-      if (spectator) { spectator.connected = false; spectator.socket = null; spectator.disconnectedAt = this.now(); }
-    } else {
-      const player = room.players.find(item => item.id === session.playerId);
-      if (player) {
-        player.connected = false;
-        player.socket = null;
-        player.lastDisconnectedAt = this.now();
-        if (room.engine) room.engine.playerDisconnected(player.id, this.now());
+    this.publisher.change(room, () => {
+      if (session.role === 'host') {
+        room.host.connected = false;
+        room.host.socket = null;
+        room.host.disconnectedAt = this.now();
+        room.host.absenceReadyBroadcast = false;
+        if (room.engine) room.engine.hostDisconnected();
+      } else if (session.role === 'spectator') {
+        const spectator = room.spectators.find(item => item.id === session.spectatorId);
+        if (spectator) { spectator.connected = false; spectator.socket = null; spectator.disconnectedAt = this.now(); }
+      } else {
+        const player = room.players.find(item => item.id === session.playerId);
+        if (player) {
+          player.connected = false;
+          player.socket = null;
+          player.lastDisconnectedAt = this.now();
+          if (room.engine) room.engine.playerDisconnected(player.id, this.now());
+        }
       }
-    }
-    this.publishIfUnchanged(room, revision);
+    });
   }
 
   createRoom(socket, mode, reducedMotion = false) {
@@ -202,7 +205,7 @@ class RoomManager {
     this.rooms.set(code, room);
     this.sessions.set(socket, { roomCode: code, role: 'host', playerId: null });
     safeSend(socket, { type: 'room.created', code, role: 'host', resumeToken: token, state: this.snapshot(room) });
-    this.broadcastState(room);
+    this.publisher.publish(room);
   }
 
   joinRoom(socket, message) {
@@ -225,7 +228,7 @@ class RoomManager {
       room.spectators.push(spectator);
       room.lastActivityAt = now;
       this.sessions.set(socket, { roomCode: code, role: 'spectator', spectatorId: spectator.id });
-      this.publishAdmission(room, socket, { type: 'room.joined', code, role: 'spectator', resumeToken: spectator.token });
+      this.publisher.admit(room, socket, { type: 'room.joined', code, role: 'spectator', resumeToken: spectator.token });
       return;
     }
     if (room.phase !== 'lobby') return this.error(socket, 'ROOM_LOCKED', 'This room has already started. Choose Watch as spectator to view it.');
@@ -240,7 +243,7 @@ class RoomManager {
     room.players.push(player);
     room.lastActivityAt = this.now();
     this.sessions.set(socket, { roomCode: code, role: 'player', playerId: player.id });
-    this.publishAdmission(room, socket, { type: 'room.joined', code, role: 'player', playerId: player.id, resumeToken: player.token });
+    this.publisher.admit(room, socket, { type: 'room.joined', code, role: 'player', playerId: player.id, resumeToken: player.token });
   }
 
   // The handler calls this only after the no-op check, so repeating a stored value never draws a token. The
@@ -282,7 +285,7 @@ class RoomManager {
     }
     room.lastActivityAt = this.now();
     safeSend(socket, { type: 'preferences.updated', reducedMotion });
-    this.broadcastDelta(room);
+    this.publisher.publish(room);
   }
 
   resumeRoom(socket, message) {
@@ -343,24 +346,9 @@ class RoomManager {
     this.sessions.set(socket, { roomCode: code, role, playerId, spectatorId });
     const packet = { type: 'room.resumed', code, role };
     if (playerId) packet.playerId = playerId;
-    this.publishAdmission(room, socket, packet, () => {
+    this.publisher.admit(room, socket, packet, () => {
       if (playerId && room.engine) room.engine.playerReconnected(playerId, this.now());
     });
-  }
-
-  // Engine reconnect callbacks can publish before admission finishes. Existing
-  // seats see those deltas, but the new socket starts at the final exact baseline.
-  publishAdmission(room, socket, packet, update = () => {}) {
-    room.pendingBaselineSockets ||= new Set();
-    room.pendingBaselineSockets.add(socket);
-    const revision = room.stateRevision;
-    try {
-      update();
-      this.publishIfUnchanged(room, revision);
-      safeSend(socket, { ...packet, state: room.lastBroadcastState });
-    } finally {
-      room.pendingBaselineSockets.delete(socket);
-    }
   }
 
   // The previous socket for a role stays open but inert: it loses its session (so it can no longer act and its eventual
@@ -380,8 +368,7 @@ class RoomManager {
     room.roundNumber += 1;
     room.lastActivityAt = this.now();
     this.beginRound(room);
-    // beginRound's onChange already broadcast and recorded this state; resend that exact revision, not a fresh one.
-    this.broadcast(room, { type: 'round.started', state: room.lastBroadcastState || this.snapshot(room) });
+    this.announceRoundStarted(room);
   }
 
   rematch(socket) {
@@ -397,7 +384,7 @@ class RoomManager {
     room.roundNumber += 1;
     room.lastActivityAt = this.now();
     this.beginRound(room);
-    this.broadcast(room, { type: 'round.started', state: room.lastBroadcastState || this.snapshot(room) });
+    this.announceRoundStarted(room);
   }
 
   leaveRoom(socket) {
@@ -417,21 +404,26 @@ class RoomManager {
     }
     const index = room.players.findIndex(player => player.id === session.playerId);
     const player = index >= 0 ? room.players[index] : null;
-    const revision = room.stateRevision;
-    if (room.phase === 'lobby') {
-      if (index >= 0) room.players.splice(index, 1);
-    } else if (player) {
-      player.connected = false;
-      player.socket = null;
-      player.lastDisconnectedAt = this.now();
-      // Leaving is final for this seat (no reconnect is expected), unlike a dropped socket.
-      player.token = null;
-      if (room.engine) room.engine.playerLeft(player.id, this.now());
-    }
-    this.retireSession(socket);
-    room.lastActivityAt = this.now();
-    safeSend(socket, { type: 'room.left', code: room.code });
-    this.publishIfUnchanged(room, revision);
+    this.publisher.change(room, () => {
+      if (room.phase === 'lobby') {
+        if (index >= 0) room.players.splice(index, 1);
+      } else if (player) {
+        player.connected = false;
+        player.socket = null;
+        player.lastDisconnectedAt = this.now();
+        // Leaving is final for this seat (no reconnect is expected), unlike a dropped socket.
+        player.token = null;
+        if (room.engine) room.engine.playerLeft(player.id, this.now());
+      }
+      this.retireSession(socket);
+      room.lastActivityAt = this.now();
+      safeSend(socket, { type: 'room.left', code: room.code });
+    });
+  }
+
+  // beginRound's onChange already published this state; replay that exact revision, not a fresh one.
+  announceRoundStarted(room) {
+    this.publisher.broadcast(room, { type: 'round.started', state: this.publisher.baseline(room) || this.snapshot(room) });
   }
 
   beginRound(room) {
@@ -443,7 +435,7 @@ class RoomManager {
       isHostConnected: () => room.host.connected,
       now: this.now,
       random: this.random,
-      onEvent: (type, payload) => this.broadcast(room, { type, code: room.code, ...payload }),
+      onEvent: (type, payload) => this.publisher.broadcast(room, { type, code: room.code, ...payload }),
       onChange: (_type, game) => {
         room.phase = game.phase;
         if (room.mode === 'teamwork' && game.phase === 'results' && game.results) {
@@ -451,7 +443,7 @@ class RoomManager {
           // Stored on the engine's own results so the room snapshot below carries it too.
           if (engine.game && engine.game.results) engine.game.results.bestTeamScore = room.bestTeamScore;
         }
-        this.broadcastDelta(room);
+        this.publisher.publish(room);
       }
     });
     room.engine = engine;
@@ -558,7 +550,7 @@ class RoomManager {
         if (room.engine && room.phase === 'playing') room.engine.tick(now);
         if (!room.host.absenceReadyBroadcast && this.canRematchWithoutHost(room, now)) {
           room.host.absenceReadyBroadcast = true;
-          this.broadcastDelta(room);
+          this.publisher.publish(room);
         }
         room.errorCounts && (room.errorCounts.tick = 0);
       } catch (error) {
@@ -622,11 +614,14 @@ class RoomManager {
     return !room.host.connected && room.host.disconnectedAt != null && now - room.host.disconnectedAt >= HOST_ABSENCE_GRACE_MS;
   }
 
-  snapshot(roomOrCode, { publication = false } = {}) {
+  // Publication projection receives the revision it is about to publish; every
+  // other caller sees the published revision, so a snapshot and its baseline agree.
+  snapshot(roomOrCode, { publication = false, revision } = {}) {
     const room = typeof roomOrCode === 'string' ? this.rooms.get(roomOrCode) : roomOrCode;
     if (!room) return null;
+    const publishedRevision = revision ?? this.publisher.baseline(room)?.revision ?? 0;
     return {
-      code: room.code, mode: room.mode, phase: room.phase, roundNumber: room.roundNumber, revision: room.stateRevision || 0,
+      code: room.code, mode: room.mode, phase: room.phase, roundNumber: room.roundNumber, revision: publishedRevision,
       reducedMotion: Boolean(room.host.reducedMotion || room.players.some(player => player.connected && player.reducedMotion)),
       hostConnected: room.host.connected, canRematchWithoutHost: this.canRematchWithoutHost(room), bestTeamScore: room.bestTeamScore || 0,
       players: room.players.map(player => ({
@@ -638,50 +633,12 @@ class RoomManager {
     };
   }
 
-  broadcastState(room) {
-    room.stateRevision = (room.stateRevision || 0) + 1;
-    room.lastBroadcastState = this.snapshot(room, { publication: true });
-    this.broadcast(room, { type: 'room.state', state: room.lastBroadcastState }, { baseline: true });
-  }
-
-  broadcastDelta(room) {
-    if (!room.lastBroadcastState) return this.broadcastState(room);
-    const previous = room.lastBroadcastState;
-    room.stateRevision = (room.stateRevision || 0) + 1;
-    const state = this.snapshot(room, { publication: true });
-    const delta = Replication.createDelta(previous, state, { historyPrefixLength: sharedHistoryPrefixLength });
-    room.lastBroadcastState = state;
-    // Always publish the delta: measuring a full candidate walks all history.
-    this.broadcast(room, delta, { baseline: true });
-  }
-
-  // Publishes the current state unless an engine callback already did so while
-  // the room was being mutated (disconnect, leave, reconnect).
-  publishIfUnchanged(room, revision) {
-    if (room.stateRevision === revision) this.broadcastDelta(room);
-  }
-
   syncState(socket) {
     const session = this.sessions.get(socket);
     const room = session && this.rooms.get(session.roomCode);
     if (!room) return this.error(socket, 'NOT_IN_ROOM', 'Join a room first.');
     // The baseline, not a fresh snapshot: subsequent deltas reference this exact revision.
-    safeSend(socket, { type: 'room.state', state: room.lastBroadcastState || this.snapshot(room) });
-  }
-
-  // One serialisation, however many seats: every recipient gets the identical text. With 22 seats in a room and a
-  // few rooms ticking at 10 Hz this was the largest per-tick cost after socket I/O itself.
-  // A socket being admitted gets its full baseline after all engine callbacks; a state packet sent meanwhile would
-  // give it the wrong starting revision. Events still reach it, as they did before admission became delta-based.
-  broadcast(room, message, { baseline = false } = {}) {
-    const text = JSON.stringify(message);
-    const send = socket => {
-      if (baseline && room.pendingBaselineSockets?.has(socket)) return;
-      safeSendRaw(socket, text);
-    };
-    send(room.host.socket);
-    for (const player of room.players) if (player.connected) send(player.socket);
-    for (const spectator of room.spectators) if (spectator.connected) send(spectator.socket);
+    this.publisher.sync(room, socket, () => this.snapshot(room));
   }
 
   error(socket, code, message, details = null) {

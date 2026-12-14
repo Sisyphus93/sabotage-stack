@@ -30,23 +30,28 @@ changing wire values or validation decisions.
 
 ## Publisher adapter
 
-RoomManager owns snapshot creation, incrementing `stateRevision`, the
-`lastBroadcastState` baseline, and transport. With a baseline every ordinary
-change (engine callbacks, membership, preferences, absence-ready flags) sends a
-delta, serialized once for every recipient. It never serializes a full candidate
-just to compare packet sizes. Full state is reserved for a missing baseline,
-`room.sync`, admission, and round-start events, which replay the baseline the
-engine's start callback just published rather than building another snapshot.
+`server/room-publisher.js` owns publication revision, the published baseline,
+full-state and delta construction, admission suppression, and transport.
+`RoomManager` owns snapshot creation and Room mutation and supplies the
+publisher's projection callback; [`room-publication.md`](room-publication.md)
+records the ownership table and interface. With a baseline every ordinary change
+(engine callbacks, membership, preferences, absence-ready flags) sends a delta,
+serialized once for every recipient. It never serializes a full candidate just
+to compare packet sizes. Full state is reserved for a missing baseline,
+`room.sync`, and admission. Round-start events replay the baseline the engine's
+start callback just published rather than building another snapshot.
 
 Growing arrays are patched by index. Shrinking arrays and objects with removed
 keys are replaced. Ordinary arrays are fully compared, even when growing.
 
-### Publication snapshots and append-only history
+### Publication projection and append-only history
 
 `RoundEngine.changed()` passes the live game to its trusted room callback (which
-only consumes phase/results), not a wire snapshot. Ordinary `snapshot()` calls
-still return detached, mutable JSON values. The publisher requests
-`snapshot(now, { publication: true })` instead:
+only consumes phase/results), not a wire state. Ordinary `snapshot()` calls
+still return detached, mutable JSON values. The publication projection instead
+calls `snapshot(room, { publication: true, revision })`, so the engine receives
+`{ publication: true }` and the state carries the revision about to be
+published:
 
 - `server/publication-history.js` captures Teamwork `stack`, Competitive `blocks`
   (the engine's `stack`), and both modes' `fallen` as fixed-length, read-only
@@ -54,7 +59,7 @@ still return detached, mutable JSON values. The publisher requests
   and deeply frozen. Creating a longer view does not copy old array references.
 - A view is an array Proxy over an empty array, exposing its captured length,
   indexed entries and enumerable keys. Full JSON serialization is deliberately
-  history-sized, but occurs only when a full snapshot is actually needed.
+  history-sized, but occurs only when a full state is actually needed.
 - The publisher's `historyPrefixLength` recognizes views of the same private store.
   Unchanged arrays are identical; growing histories compare only the new tail.
   No field-name heuristic treats unrelated growing arrays as immutable history.
@@ -78,26 +83,27 @@ publication depends on bounded metadata and the new tail, not accumulated histor
 ### Membership and admission
 
 Player/spectator joins publish deltas to existing connected seats. The newcomer
-receives exactly one full snapshot in `room.joined`, at the final published
-revision. Resume does the same through `room.resumed`: the new socket is withheld
-from state broadcasts while reconnect callbacks run (events still reach it), then
-receives the exact final baseline. Its next delta applies directly, without a
-recovery round trip.
+receives exactly one full published state in `room.joined`, at the final
+published revision. Resume does the same through `room.resumed`: the new socket
+is withheld from state publications while reconnect callbacks run (events still
+reach it), then receives the exact final baseline. Its next delta applies
+directly, without a recovery round trip.
 
 Leave/disconnect use deltas and do not follow an engine callback's publication
-with a redundant full-state broadcast. A spectator's explicit leave still sends
+with a redundant full-state publication. A spectator's explicit leave still sends
 only `room.left`: spectators are not enumerated in the wire state. Socket
 disconnect and admission retain revision publications even when their seat
 changes no wire-visible fields. Explicit `room.sync` always returns the exact
-published baseline. A round-start event carries `room.lastBroadcastState`, so its
-`state.revision` is exactly the revision of the delta that preceded it.
+published baseline. A round-start event carries the publisher's published
+baseline, so its `state.revision` is exactly the revision of the delta that
+preceded it.
 
 ### Mover position events
 
 Mover motion is a tick event, not a `room.delta`. On each 100 ms tick with at
 least one active Mover, `RoundEngine.advanceMovers()` emits one `positions` event.
-`RoomManager` adds the room `code`, serializes the message once, and sends that
-text to every connected seat:
+`RoomManager` adds the room `code`; the publisher serializes the message once
+and sends that text to every connected Seat:
 
 ```js
 {
@@ -130,12 +136,12 @@ The browser stores the baseline separately from its mutable room view. Stale
 integer revisions are ignored before other checks. A missing/mismatched baseline,
 invalid changes, rejected paths, or a reconstructed revision mismatch requests
 synchronization through the existing `syncPending` guard. Failed sends can retry;
-a successfully sent pending request suppresses duplicates until a snapshot is
-adopted. A lost or throttled request cannot freeze the view: a `RATE_LIMITED`
-reply clears the latch and re-arms the retry timer, a socket close clears it, and
-a short fallback timer asks again if no snapshot arrives. The timer is re-armed
-after a rate-limit so an idle room still recovers instead of waiting for the next
-delta.
+a successfully sent pending request suppresses duplicates until a published
+state is adopted. A lost or throttled request cannot freeze the view: a
+`RATE_LIMITED` reply clears the latch and re-arms the retry timer, a socket close
+clears it, and a short fallback timer asks again if no published state arrives.
+The timer is re-armed after a rate-limit so an idle room still recovers instead
+of waiting for the next delta.
 
 An apply outcome is passed through the existing `applyRoomSnapshot` path. The
 reconstructed state is already a detached JSON value, so the receiver adopts that
@@ -151,9 +157,8 @@ successful delta therefore costs one reconstruction clone, not two; baseline
 isolation is copy-on-write and happens exactly when the view is mutated.
 
 The applied path clears the pending flag. Its existing error recovery remains in
-place. The server answers `room.sync` with the exact last broadcast baseline, not
-a newly timed snapshot whose contents would no longer agree with subsequent
-deltas.
+place. The server answers `room.sync` with the exact published baseline, not a
+newly timed state whose contents would no longer agree with subsequent deltas.
 
 ## Compatibility limits / follow-up validation work
 
@@ -169,7 +174,7 @@ and security decision:
   baseline capture disables further deltas until synchronization.
 - Missing values, extra change fields, and sparse array writes are not rejected.
 - A root-replacement patch (empty path) is rejected even though generic structural
-  diffing can produce one. Actual room snapshots keep their top-level keys.
+  diffing can produce one. Actual Room states keep their top-level keys.
 
 These are not guarantees that untrusted arbitrary patches are safe. Normal
 packets come from the authoritative server. No new validation strictness was
@@ -187,8 +192,10 @@ on the authoritative path.
 
 `test/publication.test.js` exercises recording sockets through RoomManager in
 both modes, including admission, reconnect, history resets, completion/rematch,
-isolation, and historical-entry access traps. `test/server.test.js` also checks
-that publication serializes only one delta, not a full size-selection candidate.
+isolation, and historical-entry access traps. `test/room-publisher.test.js`
+checks the one-serialisation protocol directly and characterizes it against the
+frozen legacy oracle. `test/server.test.js` keeps the end-to-end assertion that
+every seat receives byte-identical frames for a publication.
 
 Run `npm run benchmark:publication` (`scripts/benchmark-publication.js`) for the
 full `changed()` publication path with a fixed clock, seeded gameplay RNG and 22
